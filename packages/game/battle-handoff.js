@@ -10,7 +10,7 @@ import { validateRepairReserveContext } from './repair-materials.js';
 /** @param {import('./public/campaign-types.ts').CampaignSnapshot|null} [campaign]
  * @returns {import('./public/compatibility-types.ts').BattleSnapshot} */
 export function battleFromRequest(request, campaign = null, options = {}) {
-  if (campaign === null && request.sector === undefined && !request.resumeSnapshot) {
+  if (!request.resumeSnapshot && request.sector === undefined) {
     request = { ...request, sector: request.id };
   }
   if (request.resumeSnapshot) {
