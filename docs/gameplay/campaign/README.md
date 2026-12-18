@@ -12,6 +12,7 @@ requirements by row.
 ## Opening and map
 
 - [New campaign introduction](campaign-intro.md)
+- [Campaign ending and quest log](campaign-ending.md)
 - [Retiro-only opening](retiro-start.md)
 - [Geographic campaign map](strategic-map.md)
 - [Squad orders](strategic-map-orders.md)

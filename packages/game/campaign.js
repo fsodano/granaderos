@@ -929,14 +929,18 @@ function hasReadyCombatant(s) {
     (id) => s.characters[id]?.alive && s.characters[id].hp > 0 && !s.characters[id].captured,
   );
 }
+export function campaignEndingLines(s) {
+  return rosterFor(s)
+    .filter((o) => s.forceRoster.includes(o.id) && s.characters[o.id]?.alive)
+    .map((o) => {
+      const line = speechFor(o, 'ending');
+      return line?.trim() ? `${o.name}: «${line}»` : null;
+    })
+    .filter(Boolean);
+}
 function endingSpeech(s) {
-  for (const op of rosterFor(s).filter(
-    (o) => s.forceRoster.includes(o.id) && s.characters[o.id]?.alive,
-  )) {
-    const line = speechFor(op, 'ending');
-    if (line?.trim()) {
-      note(s, `${op.name}: «${line}»`);
-    }
+  for (const line of campaignEndingLines(s)) {
+    note(s, line);
   }
 }
 function progress(s) {

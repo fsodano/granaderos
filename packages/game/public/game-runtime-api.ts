@@ -97,6 +97,7 @@ export { scenarioIdFor } from '../campaign-scenario.js';
 export { campaignChapterIndex, campaignStory } from '../campaign-story.js';
 export {
   CAMPAIGN_SECTORS,
+  campaignEndingLines,
   campaignObjectives,
   candidateAdmission,
   dispatchCampaign,

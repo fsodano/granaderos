@@ -66,6 +66,7 @@ import Battlefield from './Battlefield';
 import type { BrowserTool } from './browser-tools';
 import BuildIdentity from './BuildIdentity';
 import Campaign from './Campaign';
+import CampaignEnding from './CampaignEnding';
 import CampaignIntro from './CampaignIntro';
 import CampaignPerformance from './CampaignPerformance';
 import Desk from './Desk';
@@ -134,6 +135,7 @@ export default function Home() {
   const [battleSession, setBattleSession] = useState(0);
   const [screen, setScreen] = useState('title');
   const [dialog, setDialog] = useState('');
+  const [dismissedEnding, setDismissedEnding] = useState<string | null>(null);
   const [notice, setNotice] = useTransientNotice();
   const hasSave = useSyncExternalStore(subscribeBrowserState, readSavePresence, serverSavePresence);
   const browserSearch = useSyncExternalStore(
@@ -1118,6 +1120,16 @@ export default function Home() {
               </button>
             </div>
           </nav>
+          {campaign &&
+            (campaign.completed || campaign.defeated) &&
+            (screen === 'campaign' || screen === 'desk') &&
+            dismissedEnding !== campaign.gameSessionId && (
+              <CampaignEnding
+                state={campaign}
+                onDismiss={() => setDismissedEnding(campaign.gameSessionId ?? '')}
+                onMenu={() => setScreen('title')}
+              />
+            )}
           {screen === 'battle' && battle?.pendingSectorOperation && (
             <output className="sector-continuation">
               <span>La orden quedó pendiente al detenerse el tiempo.</span>
