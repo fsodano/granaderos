@@ -295,7 +295,20 @@ function advanceInactiveSectorWorld(campaign, snapshot, targetSecond, { suspende
     startedAtSecond: snapshot.startSeconds ?? previousSecond,
     advancedThroughSecond: previousSecond,
   };
-  let conditionsThroughSecond = previousSecond;
+  // Wound clocks and the resident routine are high-water marks. A snapshot
+  // saved mid-round can have them ahead of the world timeline; resuming from
+  // the latest one keeps every clock monotonic.
+  const conditionsStart = Math.max(
+    previousSecond,
+    routineField.residentRoutine.advancedThroughSecond ?? previousSecond,
+    snapshot.residentConditionSecond ?? -Infinity,
+    snapshot.militaryConditionSecond ?? -Infinity,
+  );
+  routineField.residentRoutine = {
+    startedAtSecond: routineField.residentRoutine.startedAtSecond ?? previousSecond,
+    advancedThroughSecond: conditionsStart,
+  };
+  let conditionsThroughSecond = conditionsStart;
   const physicalIds = new Set(physicalUnits.map((actor) => actor.id));
   const synchronizeField = () => {
     for (const field of [

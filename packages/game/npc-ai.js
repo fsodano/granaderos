@@ -516,8 +516,14 @@ export function advanceResidentRoutine(
   const initialSecond = routine.toSnapshot().advancedThroughSecond;
   const advanceConditions = (atSecond) => {
     beforeConditions(atSecond);
-    advanceResidentWoundClock(s, atSecond, { initialSecond, afterWound });
-    advanceWorldEvents(atSecond);
+    // Wound clocks may already cover this interval (combat actions advance
+    // them to the round's end); their stored second is the high-water mark.
+    if ((s.residentConditionSecond ?? -1) < atSecond) {
+      advanceResidentWoundClock(s, atSecond, { initialSecond, afterWound });
+    }
+    if ((s.worldTimeline?.currentSecond ?? -1) < atSecond) {
+      advanceWorldEvents(atSecond);
+    }
   };
   routine.advanceTo(
     targetSecond,

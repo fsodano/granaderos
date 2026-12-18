@@ -46,3 +46,24 @@ void test('a transferred auxiliary does not suffer condition changes in its arch
     false,
   );
 });
+
+void test('saved wound clocks ahead of the world timeline resume without moving time backwards', () => {
+  let campaign = initialCampaign(12);
+  campaign = leave(visit(campaign));
+  const field = present(campaign.sectorSnapshots['retiro']);
+  const timeline = (field.startSeconds ?? 0) + (field.elapsedSeconds ?? 0);
+  field.worldTimeline = { ...present(field.worldTimeline), currentSecond: timeline };
+  // A snapshot saved mid-combat can carry clocks past its last world event.
+  field.militaryConditionSecond = timeline + 100;
+  field.residentConditionSecond = timeline + 100;
+  field.residentRoutine = {
+    startedAtSecond: timeline,
+    advancedThroughSecond: timeline + 24,
+  };
+  campaign.hour += 1;
+  advanceCampaignWorld(campaign);
+  const resumed = present(campaign.sectorSnapshots['retiro']);
+  assert.ok(present(resumed.militaryConditionSecond) >= timeline + 100);
+  assert.ok(present(resumed.residentConditionSecond) >= timeline + 100);
+  assert.ok(present(present(resumed.residentRoutine).advancedThroughSecond) >= timeline + 100);
+});
