@@ -1,0 +1,106 @@
+.campaign-ending {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  padding: 24px;
+  background: rgba(11, 24, 26, 0.82);
+  overflow-y: auto;
+}
+.campaign-ending-card {
+  width: min(620px, 100%);
+  border: 1px solid #c4a365;
+  background: linear-gradient(180deg, #1d3434 0%, #162825 100%);
+  color: #e3dec3;
+  padding: 36px 40px 32px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.campaign-ending-card .eyebrow {
+  margin: 0 0 10px;
+  color: #cfb57b;
+  letter-spacing: 2px;
+  font-size: 12px;
+}
+.campaign-ending-card h2 {
+  margin: 0 0 16px;
+  font:
+    34px Georgia,
+    serif;
+  line-height: 1.15;
+  color: #f0e8cd;
+}
+.campaign-ending-lead {
+  margin: 0 0 22px;
+  font-size: 16px;
+  line-height: 1.55;
+  color: #d8d2b6;
+}
+.campaign-ending-record {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin: 0 0 22px;
+  padding: 16px 0;
+  border-top: 1px solid #566951;
+  border-bottom: 1px solid #566951;
+}
+.campaign-ending-record div {
+  min-width: 0;
+}
+.campaign-ending-record dt {
+  font-size: 11px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  color: #a8b39a;
+}
+.campaign-ending-record dd {
+  margin: 4px 0 0;
+  font:
+    20px Georgia,
+    serif;
+  color: #f0e8cd;
+}
+.campaign-ending-voices {
+  list-style: none;
+  margin: 0 0 20px;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+.campaign-ending-card blockquote {
+  margin: 0;
+  padding-left: 16px;
+  border-left: 2px solid #c4a365;
+  font-style: italic;
+  line-height: 1.5;
+  color: #e9e2c6;
+}
+.campaign-ending-signature {
+  margin: 0 0 24px;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  color: #93a18d;
+}
+.campaign-ending-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+@media (max-width: 650px) {
+  .campaign-ending-card {
+    padding: 26px 22px 24px;
+  }
+  .campaign-ending-card h2 {
+    font-size: 26px;
+  }
+  .campaign-ending-record {
+    grid-template-columns: 1fr;
+  }
+}

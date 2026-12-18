@@ -21,6 +21,8 @@ import Recruitment from './Recruitment';
 import CharacterCreator from './CharacterCreator';
 import ReceivedCorrespondence from './ReceivedCorrespondence';
 import Logistics from './Logistics';
+import QuestJournal from './QuestJournal';
+import StoryQuestJournal from './StoryQuestJournal';
 import { portraitFor } from '../lib/portraits';
 import './desk.css';
 const tabs: readonly [string, string][] = [
@@ -28,6 +30,7 @@ const tabs: readonly [string, string][] = [
   ['create', 'Tu personaje'],
   ['hire', 'Contrataciones'],
   ['contacts', 'Correspondencia'],
+  ['quests', 'Encargos'],
   ['transport', 'Transportes'],
 ];
 export default function Desk({
@@ -238,6 +241,12 @@ export default function Desk({
           ))}
         {tab === 'hire' && <Recruitment state={s} dispatch={dispatch} />}
         {tab === 'contacts' && <ReceivedCorrespondence state={s} />}
+        {tab === 'quests' && (
+          <>
+            <StoryQuestJournal state={s} />
+            <QuestJournal state={s} />
+          </>
+        )}
         {tab === 'transport' && <Logistics state={s} dispatch={dispatch} />}
       </main>
     </div>

@@ -9,6 +9,7 @@ import { useState } from 'react';
 import {
   publicAssignmentNotice,
   assignmentAttentionText,
+  hoursLabel,
 } from '../../../packages/game/public/game-runtime-api.ts';
 import './assignment-attention.css';
 
@@ -65,7 +66,7 @@ function AssignmentNotice({
       <p>
         Tiempo avanzado:{' '}
         <strong>
-          {notice.advancedHours} de {notice.requestedHours}{' '}
+          {hoursLabel(notice.advancedHours)} de {notice.requestedHours}{' '}
           {notice.requestedHours === 1 ? 'hora solicitada' : 'horas solicitadas'}
         </strong>
         .

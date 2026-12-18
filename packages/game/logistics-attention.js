@@ -10,6 +10,7 @@ const object = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const exact = (v, keys) =>
   object(v) && Object.keys(v).length === keys.length && keys.every((k) => Object.hasOwn(v, k));
 const integer = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+const hours = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
 
 const keys = {
   production: ['kind', 'sector', 'name', 'goods'],
@@ -246,7 +247,7 @@ export function validateLogisticsNotice(s) {
     exact(n, ['hour', 'requestedHours', 'advancedHours', 'events']) &&
       integer(n.hour, 0, s.hour) &&
       integer(n.requestedHours, 1, 240) &&
-      integer(n.advancedHours, 0, Math.min(n.requestedHours, n.hour)),
+      hours(n.advancedHours, 0, Math.min(n.requestedHours, n.hour)),
   );
   // Three transport queues of at most 1000 entries, plus nine workshop jobs.
   need(Array.isArray(n.events) && n.events.length > 0 && n.events.length <= LIMIT);

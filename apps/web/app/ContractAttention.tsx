@@ -10,6 +10,7 @@ import {
   contractExpiresSeconds,
   serviceObjectionReason,
   lowMoraleRenewalStatus,
+  hoursLabel,
 } from '../../../packages/game/public/game-runtime-api.ts';
 import ServiceRefusalNotice from './ServiceRefusalNotice';
 import ServiceObjectionNotice from './ServiceObjectionNotice';
@@ -58,7 +59,7 @@ export default function ContractAttention({
         <p>
           Tiempo avanzado:{' '}
           <strong>
-            {notice.advancedHours} de {notice.requestedHours}{' '}
+            {hoursLabel(notice.advancedHours)} de {notice.requestedHours}{' '}
             {notice.requestedHours === 1 ? 'hora solicitada' : 'horas solicitadas'}
           </strong>
           .

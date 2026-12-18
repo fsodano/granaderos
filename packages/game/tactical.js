@@ -10507,12 +10507,18 @@ function finishCombatRound(s) {
     say(s, `Turno ${s.turn}: actúan los civiles.`);
   }
   runCivilianPhase(s, s.elapsedSeconds ?? 0, {
-    beforeConditions: (atSecond) =>
+    beforeConditions: (atSecond) => {
+      // Combat actions already advanced the wound clock to the end of this
+      // round; the civilian routine may still walk its earlier interval ticks.
+      if ((s.militaryConditionSecond ?? -1) >= atSecond) {
+        return;
+      }
       advanceMilitaryConditions(
         s,
         atSecond,
         (s.startSeconds ?? 0) + (s.elapsedSeconds ?? 0) - COMBAT_ROUND_SECONDS,
-      ),
+      );
+    },
     afterWound: (resident, beforeHealth) => reportResidentBleeding(s, resident, beforeHealth),
   });
   s.smoke = s.smoke

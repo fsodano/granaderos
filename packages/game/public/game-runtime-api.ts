@@ -97,6 +97,7 @@ export { scenarioIdFor } from '../campaign-scenario.js';
 export { campaignChapterIndex, campaignStory } from '../campaign-story.js';
 export {
   CAMPAIGN_SECTORS,
+  campaignEndingLines,
   campaignObjectives,
   candidateAdmission,
   dispatchCampaign,
@@ -171,6 +172,8 @@ export {
   pendingRecruitmentClaim,
 } from '../recruitment-claims.js';
 export { historicalLossReason } from '../historical-loss.js';
+export { mentorDispatch } from '../narrative.js';
+export { hoursLabel } from '../hours-label.ts';
 export { MATURITY_HOURS, mountForOperative } from '../horses.js';
 export {
   pointerItemIntent,

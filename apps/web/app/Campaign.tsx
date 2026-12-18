@@ -81,7 +81,7 @@ export default function Campaign({
     city = getCityStatus(s, physical?.locality);
   const hostileDistrict =
     owner === 'royalist' && physical?.locality && selected !== physical.locality;
-  const objective = campaignStory(s) ? campaignObjectives(s).find((c) => c.active) : null;
+  const objective = campaignObjectives(s).find((c) => c.active) ?? null;
   const careBusy = s.squad.some((id: number) => careAssignmentBusy(s.characters[id]?.assignment));
   const [panel, setPanel] = useState<string | null>(null);
   const [plot, setPlot] = useState<{

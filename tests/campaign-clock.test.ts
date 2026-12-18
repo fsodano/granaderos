@@ -8,6 +8,10 @@ import {
 } from '../packages/game/infrastructure/session/campaign-game-session-mapper.js';
 import { initialCampaign } from './legacy-campaign-fixture.ts';
 import { present } from './assert-present.ts';
+import { rosterFor } from '../packages/game/campaign.js';
+import { validateAssignmentAttention } from '../packages/game/assignment-attention.js';
+import { hoursLabel } from '../packages/game/hours-label.ts';
+import { encodeSave, decodeSave } from '../packages/game/save.ts';
 
 const seconds = (campaign: CampaignSnapshot): number =>
   campaign.hour * 3600 + (campaign.secondOfHour ?? 0);
@@ -54,6 +58,7 @@ void test('a contract expiry stops the clock inside the hour and the campaign fo
   assert.equal(next.secondOfHour, 1200);
   assert.equal(present(present(next.contractAttention.notice).events[0]).code, 'expired');
   assert.equal(timelineSecond(next), 3600 + 1200);
+  assert.doesNotThrow(() => decodeSave(encodeSave(next, null)));
 });
 
 void test('projecting the session keeps the campaign clock on the accepted second', () => {
@@ -98,6 +103,28 @@ void test('a contract warning stops the strategic clock at the same second it di
   assert.equal(notice.secondOfHour, 1800);
   assert.equal(notice.advancedHours, 0);
   assert.equal(present(notice.events[0]).code, 'expiring');
+});
+
+void test('a saved attention notice keeps the fraction of an hour it advanced', () => {
+  let campaign = initialCampaign();
+  campaign = order(campaign, {
+    type: 'recruitCombatant',
+    id: 110,
+    term: 'week',
+    destination: campaign.location,
+  });
+  const id = present(campaign.squad[0]);
+  present(campaign.characters[id]).fatigue = 50;
+  present(campaign.characters[id]).energy = 20;
+  campaign = order(campaign, { type: 'setSleep', operativeId: id, asleep: true });
+  for (let hour = 0; hour < 12 && !campaign.assignmentAttention?.notice; hour++) {
+    campaign = order(campaign, { type: 'wait', hours: 1 });
+  }
+  const notice = present(present(campaign.assignmentAttention).notice);
+  (notice as { advancedHours: number }).advancedHours = 0.9602777777778;
+  assert.equal(hoursLabel(notice.advancedHours), '0,96');
+  assert.doesNotThrow(() => validateAssignmentAttention(campaign, rosterFor(campaign)));
+  assert.doesNotThrow(() => decodeSave(encodeSave(campaign, null)));
 });
 
 void test('the strategic clock stops at the travel boundary it stopped at before', () => {
