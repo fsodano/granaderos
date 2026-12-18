@@ -439,6 +439,7 @@ import { oppositionFor, campaignEnemyCount } from './narrative.js';
 import { rosterFor as baseRosterFor, CIVIC_RECRUITS, createOfficerRecord } from './recruitment.ts';
 import { campaignOfficerCreation, officerStartingFitting } from './campaign-officer-creation.ts';
 import { validateOfficerCreationHealth } from './character-profile.ts';
+import { hoursLabel } from './hours-label.ts';
 import { OPERATIVES, WEAPONS, CAMPAIGN_SECTORS, FACTIONS, PHASES, RESOURCE_NAMES } from './data.js';
 export { MISSION_SCENES, missionStatus } from './missions.js';
 export { dailyIncome, incomeSources, incomeSummary } from './economy.js';
@@ -2031,7 +2032,7 @@ function pauseForAssignments(s, hours, advancedHours, extraEvents = []) {
   s.assignmentAttention.notice = { hour: s.hour, requestedHours: hours, advancedHours, events };
   note(
     s,
-    `El avance se detuvo tras ${advancedHours} de ${hours} horas: hay novedades en las asignaciones.`,
+    `El avance se detuvo tras ${hoursLabel(advancedHours)} de ${hours} horas: hay novedades en las asignaciones.`,
   );
   return true;
 }
@@ -2049,7 +2050,7 @@ function pauseForContracts(s, hours, advancedHours, extra = []) {
   };
   note(
     s,
-    `El avance se detuvo tras ${advancedHours} de ${hours} horas: hay contratos por revisar.`,
+    `El avance se detuvo tras ${hoursLabel(advancedHours)} de ${hours} horas: hay contratos por revisar.`,
   );
   return true;
 }
@@ -2060,7 +2061,7 @@ function pauseForLogistics(s, hours, advancedHours, completed = []) {
   }
   note(
     s,
-    `El avance se detuvo tras ${advancedHours} de ${hours} horas: hay novedades en producción y entregas.`,
+    `El avance se detuvo tras ${hoursLabel(advancedHours)} de ${hours} horas: hay novedades en producción y entregas.`,
   );
   return true;
 }

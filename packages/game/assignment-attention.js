@@ -52,6 +52,7 @@ const need = (condition, message = 'Los avisos de asignaciones guardados son inv
   }
 };
 const integer = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+const hours = (value, min, max) => Number.isFinite(value) && value >= min && value <= max;
 const order = (a, b) =>
   a.subject.localeCompare(b.subject) ||
   a.binding.localeCompare(b.binding) ||
@@ -346,8 +347,7 @@ export function validateAssignmentAttention(s, roster) {
       exact(notice, ['hour', 'requestedHours', 'advancedHours', 'events']) &&
         integer(notice.hour, 0, s.hour) &&
         integer(notice.requestedHours, 1, 240) &&
-        integer(notice.advancedHours, 0, notice.requestedHours) &&
-        notice.advancedHours <= notice.hour &&
+        hours(notice.advancedHours, 0, notice.requestedHours) &&
         Array.isArray(notice.events) &&
         notice.events.length > 0 &&
         notice.events.length <= limit,

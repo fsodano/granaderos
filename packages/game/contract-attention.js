@@ -121,6 +121,7 @@ export function validateContractAttention(s, roster) {
     keys.every((k) => Object.hasOwn(v, k)) &&
     Object.keys(v).every((k) => keys.includes(k) || extra.includes(k));
   const int = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+  const hours = (v, min, max) => Number.isFinite(v) && v >= min && v <= max;
   const need = (v) => {
     if (!v) {
       throw Error('Los avisos de contratos guardados son inválidos.');
@@ -148,7 +149,7 @@ export function validateContractAttention(s, roster) {
         (!Object.hasOwn(n, 'secondOfHour') || int(n.secondOfHour, 0, 3599)) &&
         seconds(n) <= seconds(s) &&
         int(n.requestedHours, 1, 240) &&
-        int(n.advancedHours, 0, Math.min(n.hour, n.requestedHours)) &&
+        hours(n.advancedHours, 0, n.requestedHours) &&
         Array.isArray(n.events) &&
         n.events.length > 0 &&
         n.events.length <= ids.size,
