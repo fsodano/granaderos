@@ -2416,7 +2416,7 @@ function advanceTimelineStep(session, step, kind, work) {
 
 function tick(session, s, hours, options = {}) {
   requireThat(
-    Number.isInteger(hours) && hours >= 1 && hours <= 240,
+    Number.isFinite(hours) && hours > 0 && hours <= 240,
     'El avance debe ser de 1 a 240 horas.',
   );
   if (hasPendingArrivalDecision(s)) {
@@ -2438,7 +2438,10 @@ function tick(session, s, hours, options = {}) {
       return;
     }
   }
-  advanceCampaignSeconds(session, s, hours * 3600, { ...options, requestedHours: hours });
+  advanceCampaignSeconds(session, s, Math.round(hours * 3600), {
+    ...options,
+    requestedHours: hours,
+  });
 }
 
 function prepareAttack(session, s, at, origin, ids, assaultSquads = null) {

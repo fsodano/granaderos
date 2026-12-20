@@ -45,10 +45,10 @@ void test('hostile-arrival cutoff retains completed movement cells and excludes 
     before = structuredClone(source);
   const { state, frames } = presentedActBattle(source, { type: 'move', unitId: 1, x: 5, y: 2 });
   assert.equal(state.elapsedSeconds, 7);
-  assert.equal(present(state.units[0]).x, 3);
+  assert.equal(present(state.units[0]).x, 4);
   assert.equal(present(state.units[0]).ap, present(source.units[0]).ap);
   assert.ok(frames.length);
-  assert.ok(frames.every((frame) => present(frame.state.units[0]).x <= 3));
+  assert.ok(frames.every((frame) => present(frame.state.units[0]).x <= 4));
   const pending = present(state.pendingSectorOperation);
   assert.equal(pending.kind, 'order');
   const order = present(pending.order);
@@ -57,7 +57,7 @@ void test('hostile-arrival cutoff retains completed movement cells and excludes 
   assert.deepEqual(source, before);
   const completed = resumeSectorOperation(bound(state, 100));
   assert.equal(present(completed.units[0]).x, 5);
-  assert.equal(completed.elapsedSeconds, 13);
+  assert.equal(completed.elapsedSeconds, 9);
   assert.equal(completed.pendingSectorOperation, undefined);
 });
 void test('an atomic combat action cannot spend AP, charge ammunition, change random seed or wound a target past cutoff', () => {

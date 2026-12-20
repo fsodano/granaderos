@@ -98,7 +98,7 @@ import {
   visibleContainerContents,
 } from './environment-interactions.ts';
 import { HELD_SUPPLIES, heldSupply } from './held-supplies.js';
-import { planGroupMove } from './group-movement.ts';
+import { planGroupMove, groupMarchReason } from './group-movement.ts';
 import {
   npcGiftPreview,
   contextualAttack,
@@ -819,6 +819,27 @@ export function toggleMovementGroup(
     current.push(selected.id);
   }
   return [...new Set([...current, targetId])];
+}
+
+/** @param {import('./public/compatibility-types.ts').BattleSnapshot} state
+ * @returns {string[]} */
+export function movementGroupCandidates(
+  state: import('./public/compatibility-types.ts').BattleSnapshot,
+): string[] {
+  if (!groupSelectionMode(state)) {
+    return [];
+  }
+  return state.units
+    .filter(
+      (unit) =>
+        unit.side === 'player' &&
+        !unit.militia &&
+        !unit.departure &&
+        !unit.fled &&
+        unitCanAct(state, unit) &&
+        !groupMarchReason(unit, undefined),
+    )
+    .map((unit) => unit.id);
 }
 
 /** @param {import('./public/compatibility-types.ts').BattleSnapshot} state

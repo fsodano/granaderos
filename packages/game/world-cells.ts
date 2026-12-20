@@ -10,6 +10,7 @@ const neighboringOffsets = [
   [0, 1],
 ] as const;
 import { TRAVEL_BALANCE } from './travel-balance.js';
+import { atMovementPace } from './domain/shared/movement-pace.ts';
 import { campaignWorld } from './campaign-definition.js';
 import { scenarioFor } from './campaign-scenario.js';
 
@@ -238,13 +239,15 @@ function compileWorldContext(definition: WorldDefinition) {
           : road
             ? TRAVEL_BALANCE.roadCellHours
             : TRAVEL_BALANCE.plainCellHours;
-    return mode === 'horse'
-      ? Math.max(1, Math.floor((base * TRAVEL_BALANCE.horseHours) / TRAVEL_BALANCE.roadWalkHours))
-      : base;
+    return atMovementPace(
+      mode === 'horse'
+        ? Math.max(1, Math.floor((base * TRAVEL_BALANCE.horseHours) / TRAVEL_BALANCE.roadWalkHours))
+        : base,
+    );
   };
   function cellLegHours(from: string, to: string, mode = 'march') {
     if (adjacentCells(from, to) && sameCityCells(from, to)) {
-      return TRAVEL_BALANCE.cityCellHours;
+      return atMovementPace(TRAVEL_BALANCE.cityCellHours);
     }
     const cell = worldCell(to),
       road = roadConnects(from, to),
@@ -256,9 +259,11 @@ function compileWorldContext(definition: WorldDefinition) {
           : road
             ? TRAVEL_BALANCE.roadCellHours
             : TRAVEL_BALANCE.plainCellHours;
-    return mode === 'horse'
-      ? Math.max(1, Math.floor((base * TRAVEL_BALANCE.horseHours) / TRAVEL_BALANCE.roadWalkHours))
-      : base;
+    return atMovementPace(
+      mode === 'horse'
+        ? Math.max(1, Math.floor((base * TRAVEL_BALANCE.horseHours) / TRAVEL_BALANCE.roadWalkHours))
+        : base,
+    );
   }
   // Version-1 journeys store the duration chosen when that leg was queued.
   // Preserve only durations produced by the two earlier cost rules.

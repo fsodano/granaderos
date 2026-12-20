@@ -216,6 +216,7 @@ export {
   meleePointInputAction,
   meleePointTargetingMode,
   movementAction,
+  movementGroupCandidates,
   movementGroupModel,
   nearbyEnvironmentModel,
   nearbyLootOptions,

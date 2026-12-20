@@ -45,7 +45,7 @@ export class JourneySnapshotMapper {
           : JourneyPurpose.Travel),
       status: legacyStatus[record.status],
       startedAtSeconds,
-      legDurationSeconds: record.legHours * SecondsPerTravelHour,
+      legDurationSeconds: Math.round(record.legHours * SecondsPerTravelHour),
       positionSeconds,
       direction: record.returning ? JourneyDirection.Backward : JourneyDirection.Forward,
       travelledSeconds: record.travelledSeconds ?? positionSeconds,

@@ -745,6 +745,10 @@ export interface GroupMovementContinuation {
   route: TacticalRoutePoint[] | null;
   orders: MoveAction[];
   startSeconds: number;
+  /** Log and stored public-journal lengths when the group order began. A
+   * continuation saved before these fields existed merges nothing backwards. */
+  logStart?: number;
+  journalStart?: number;
 }
 export interface GroupMovementReport {
   members: GroupMovementMember[];

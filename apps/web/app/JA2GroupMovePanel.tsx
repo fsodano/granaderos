@@ -10,12 +10,15 @@ import type { GroupMovePreview } from '../lib/battle-preview';
 type Props = {
   members: Pick<BattleUnit, 'id' | 'name'>[];
   anchorId?: string | undefined;
+  available?: boolean;
+  candidates?: string[];
   preview?: GroupMovePreview | null | undefined;
   previewOpen?: boolean;
   previewWorking?: boolean;
   onPreviewOpenChange?: (open: boolean) => void;
   report?: (GroupMovementReport & { names: Record<string, string> }) | null | undefined;
   busy: boolean;
+  onAddAll?: () => void;
   onRemove: (id: string) => void;
   onClear: () => void;
 };
@@ -25,26 +28,41 @@ const cell = (point: TacticalPoint | null | undefined) =>
 export default function JA2GroupMovePanel({
   members,
   anchorId,
+  available = false,
+  candidates = [],
   preview,
   previewOpen,
   previewWorking = false,
   onPreviewOpenChange,
   report,
   busy,
+  onAddAll,
   onRemove,
   onClear,
 }: Props) {
-  if (!members.length && !report) {
+  const memberIds = new Set(members.map((member) => member.id)),
+    missing = candidates.filter((id) => !memberIds.has(id)),
+    canAddAll = Boolean(available && onAddAll && missing.length);
+  if (!members.length && !report && !canAddAll) {
     return null;
   }
   const name = (id: string) =>
     members.find((member) => member.id === id)?.name || report?.names?.[id] || id;
   return (
     <section className="ja2-group-move" aria-label="Movimiento del grupo">
+      {available && (
+        <span>
+          Marcha en grupo: Mayús+clic suma o quita combatientes. Una casilla libre mueve el grupo.
+        </span>
+      )}
+      {canAddAll && (
+        <button className="line-button" disabled={busy} onClick={onAddAll}>
+          Sumar todos los disponibles · {missing.length}
+        </button>
+      )}
       {members.length > 0 && (
         <>
           <strong>Grupo · {members.length}</strong>
-          <span>Mayús+clic agrega o quita combatientes. Una casilla libre mueve el grupo.</span>
           <div className="ja2-group-members">
             {members.map((member) => (
               <button
@@ -115,9 +133,11 @@ export default function JA2GroupMovePanel({
             )}
         </div>
       )}
-      <button className="line-button" disabled={busy} onClick={onClear}>
-        {members.length ? 'Volver a órdenes individuales' : 'Cerrar parte de marcha'}
-      </button>
+      {(members.length > 0 || report) && (
+        <button className="line-button" disabled={busy} onClick={onClear}>
+          {members.length ? 'Volver a órdenes individuales' : 'Cerrar parte de marcha'}
+        </button>
+      )}
     </section>
   );
 }

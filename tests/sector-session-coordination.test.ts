@@ -29,17 +29,24 @@ function visitingWhileOtherSquadArrives() {
   const visitingSquad = campaign.activeSquadId;
   campaign = order(campaign, { type: 'createSquad', name: 'Segunda escuadra', ids: [10] });
   campaign = order(campaign, { type: 'attack', sector: 'buenos_aires', queue: true });
+  const arrivalSeconds = Math.round(
+    present(present(campaign.squads.find((squad) => squad.journey)).journey).legHours * 3600,
+  );
   campaign = order(campaign, { type: 'selectSquad', id: visitingSquad });
-  campaign = order(campaign, { type: 'advanceStrategicTime', seconds: 3600 });
-  campaign = order(campaign, { type: 'advanceStrategicTime', seconds: 3590 });
+  for (let advanced = 0; advanced < arrivalSeconds - 10; advanced += 3600) {
+    campaign = order(campaign, {
+      type: 'advanceStrategicTime',
+      seconds: Math.min(3600, arrivalSeconds - 10 - advanced),
+    });
+  }
   campaign = order(campaign, { type: 'visitSector' });
   const prepared = prepareCampaignBattle(campaign);
   assert.equal(prepared.error, null);
   const pair = syncBattleTime(prepared.campaign, endTurn(present(prepared.battle)));
   assert.equal(pair.error, null);
-  assert.equal(pair.campaign.hour * 3600 + present(pair.campaign.secondOfHour), 7200);
+  assert.equal(pair.campaign.hour * 3600 + present(pair.campaign.secondOfHour), arrivalSeconds);
   assert.equal(pendingArrivalDecisions(pair.campaign).length, 1);
-  return pair;
+  return { ...pair, arrivalSeconds };
 }
 
 void test('fighting on another arrival preserves the current visit and allows exact resumption', () => {
@@ -164,7 +171,7 @@ void test('an arrival choice preserves the active visit when the arriving squad 
     present(pair.campaign.sectorEntryRequest).id,
   );
   assert.equal(campaign.suspendedSectorSessions, undefined);
-  assert.equal(campaign.hour * 3600 + present(campaign.secondOfHour), 7200);
+  assert.equal(campaign.hour * 3600 + present(campaign.secondOfHour), pair.arrivalSeconds);
 });
 
 function rawSaveRecord(document: JsonObject, ...path: (string | number)[]): JsonObject {
