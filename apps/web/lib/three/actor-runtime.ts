@@ -53,7 +53,7 @@ import { NativeGestureBlendSupport } from './gesture-blend-support';
 import { NativeReadyPatientContactFit as NativePatientContactFit } from './heal-patient-ready-fit';
 import { NativeProneArmBlendSupport } from './prone-arm-blend-support';
 import { NativeClimbContactFit } from './climb-contact-fit';
-import { NativeStanceSupport } from './stance-support-fit';
+import { KNEEL_ENTRY_BRIDGE_SECONDS, NativeStanceSupport } from './stance-support-fit';
 import { ActorIllustration } from './actor-illustration';
 import { readableHumanClip } from './readable-human-stance';
 import { boundLocomotionClip } from './locomotion-clip';
@@ -831,7 +831,14 @@ export class ActorRuntime {
           ? phaseFraction(previous.time, previous.getClip().duration)
           : undefined,
         gaitContinuation = previousPhase !== undefined && isGait(previousSpec) && isGait(clipSpec),
-        fade = actorCrossFadeSeconds(previousSpec, clipSpec),
+        kneelEntryBridge =
+          !visual.cue &&
+          previousSpec?.posture === 'standing' &&
+          clipSpec.posture === 'crouched' &&
+          (clipSpec.gesture === 'idle' || clipSpec.gesture === 'aim'),
+        fade = kneelEntryBridge
+          ? KNEEL_ENTRY_BRIDGE_SECONDS
+          : actorCrossFadeSeconds(previousSpec, clipSpec),
         // The live pose, including procedural layers, is the exact start of
         // the bridge. A fire shot keeps its existing immediate stop.
         outgoingPose =
