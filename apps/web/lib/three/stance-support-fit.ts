@@ -35,35 +35,47 @@ export const CROUCH_SHOULDER_CONNECT_RADIANS = 0.22;
 export const KNEEL_PELVIS_DROP_METRES = 0.34;
 export const KNEEL_PELVIS_FORWARD_METRES = 0.05;
 export const KNEEL_REAR_KNEE_CLEARANCE_METRES = 0.035;
-/** Rear-knee contact: the knee joint sits at the leg's radius so the knee mesh
- * touches the floor. */
-export const KNEEL_REAR_KNEE_CONTACT_METRES = 0.05;
+/** Rear-knee target sits just below floor level so the mesh surface contacts. */
+export const KNEEL_REAR_KNEE_CONTACT_METRES = -0.015;
 /** The rear thigh may swing out of the sagittal plane so the knee can land
  * beside the hip line, bounded. */
-export const KNEEL_REAR_ABDUCTION_RADIANS = (25 * Math.PI) / 180;
+export const KNEEL_REAR_ABDUCTION_RADIANS = (12 * Math.PI) / 180;
+/** The torso straightens out of the clip's hunch so the hat sits over the
+ * hips, bounded. */
+export const KNEEL_TORSO_UP_RADIANS = 0.65;
+export const KNEEL_TORSO_SPINE_SHARE = 0.8;
+/** A kneeling rifle is carried low while idle and level while aimed. */
+export const KNEEL_LONG_GUN_IDLE_ELEVATION_RADIANS = (-15 * Math.PI) / 180;
+export const KNEEL_LONG_GUN_AIM_ELEVATION_RADIANS = 0;
 /** Largest pelvis correction per guard pass. */
 export const KNEEL_GUARD_STEP_METRES = 0.04;
 /** Largest pelvis motion the fit may apply in one frame. */
 export const KNEEL_MAX_HIPS_STEP_METRES = 0.006;
 export const KNEEL_REAR_POLE_DROP_METRES = 0.6;
-export const KNEEL_FRONT_POLE_FORWARD_METRES = 0.3;
+/** Forward pole offset that keeps the lead shin close to vertical. */
+export const KNEEL_FRONT_POLE_FORWARD_METRES = 0.75;
 export const KNEEL_KNEE_POLE_OUTWARD_METRES = 0.08;
 /** Rear foot target in the kneel: the shin lies along the ground behind the
  * knee, so the ankle sits behind and just above it. */
-export const KNEEL_REAR_ANKLE_LIFT_METRES = 0.09;
+export const KNEEL_REAR_ANKLE_LIFT_METRES = 0.075;
 export const KNEEL_REAR_ANKLE_MAX_SHIFT_METRES = 0.45;
 export const KNEEL_REAR_FOOT_TOE_DOWN_RADIANS = 0.45;
 /** The rear knee sits this far behind the hip before the pelvis is solved. */
 export const KNEEL_REAR_KNEE_BACK_METRES = 0.02;
 /** Front foot step into the kneel: the front shin can only stand vertical with
  * the foot ahead of the body. Bounded, sole kept on the floor. */
-export const KNEEL_FRONT_STEP_METRES = 0.5;
+export const KNEEL_FRONT_STEP_MAX_METRES = 0.65;
+/** Applied step: the measured optimum of the shin-vertical target. */
+export const KNEEL_FRONT_STEP_METRES = 0.3;
 /** Toe-down roll that flattens the front boot, bounded so the sole never sinks. */
 export const KNEEL_FRONT_FLAT_RADIANS = 0.22;
 /** The rolled boot's lowest point settles back onto the floor by this much. */
-export const KNEEL_FRONT_SOLE_SETTLE_METRES = 0.015;
+export const KNEEL_FRONT_SOLE_SETTLE_METRES = 0.005;
 /** Blend time for entering or leaving the kneel; the rear foot travels with it. */
 export const KNEEL_BLEND_SECONDS = 1.0;
+/** Standing-to-kneel bridge stays live slightly longer than the fit blend so
+ * the legs settle without inheriting the crouch clip's quick squat. */
+export const KNEEL_ENTRY_BRIDGE_SECONDS = 1.2;
 /** Leaving the kneel is faster than entering it. */
 export const KNEEL_RELEASE_SECONDS = 0.12;
 /** The same total forward lean is re-split between spine and chest by at
@@ -179,8 +191,11 @@ export class NativeStanceSupport {
   private model: Object3D;
   private bones: Record<string, string>;
   private native = new Map<Object3D, Quaternion>();
+  private savedThisFrame = new Set<Object3D>();
   private nativePositions = new Map<Object3D, Vector3>();
   private scratch = scratchOf();
+  private longGunHandRotation = new Quaternion();
+  private longGunTargetAxis = new Vector3();
   private grip = new Vector3();
   private weaponLow = new Vector3();
   private gripSocket: Object3D | undefined;
@@ -190,6 +205,7 @@ export class NativeStanceSupport {
   private frontPinRotation = new Quaternion();
   private kneelIntensity = 0;
   private abductionAxis = new Vector3();
+  private legSideAxis = new Vector3();
   private nativeRear = new Vector3();
   private nativeRearRotation = new Quaternion();
   /** Metres the pinned front foot was out of reach on the last solve. */
@@ -211,6 +227,12 @@ export class NativeStanceSupport {
     return node instanceof Bone ? node : undefined;
   }
   private save(node: Object3D): void {
+    // The first save each frame is the native pose; a later correction must
+    // not overwrite it with an already-modified value.
+    if (this.savedThisFrame.has(node)) {
+      return;
+    }
+    this.savedThisFrame.add(node);
     let value = this.native.get(node);
     if (!value) {
       this.native.set(node, (value = new Quaternion()));
@@ -260,6 +282,19 @@ export class NativeStanceSupport {
       // changes the knee plane, and a bridge would replay that change.
       if (this.kneelIntensity > 1e-4) {
         this.kneel();
+        this.torsoUp();
+        if (
+          weapon &&
+          spec?.name.endsWith('.long-gun') &&
+          (gesture === 'idle' || gesture === 'aim')
+        ) {
+          this.setLongGunElevation(
+            weapon,
+            gesture === 'aim'
+              ? KNEEL_LONG_GUN_AIM_ELEVATION_RADIANS
+              : KNEEL_LONG_GUN_IDLE_ELEVATION_RADIANS,
+          );
+        }
       }
       this.headUp(CROUCH_HEAD_UP_RADIANS * this.kneelIntensity);
       this.supportHand(weapon);
@@ -515,6 +550,9 @@ export class NativeStanceSupport {
     }
     const scratch = this.scratch,
       intensity = this.kneelIntensity,
+      // Move the lead boot ahead before lowering the body; this keeps the
+      // incoming legs separated instead of crossing during the drop.
+      frontStepProgress = intensity * (2 - intensity),
       limit = KNEEL_MAX_HIPS_STEP_METRES;
     // Native references: the front foot is pinned exactly, the rear foot
     // tucks into the kneel.
@@ -523,7 +561,7 @@ export class NativeStanceSupport {
     if (intensity > 1e-4) {
       hips.getWorldQuaternion(scratch.parent);
       scratch.direction.set(0, 0, 1).applyQuaternion(scratch.parent).setY(0).normalize();
-      this.frontPin.addScaledVector(scratch.direction, KNEEL_FRONT_STEP_METRES * intensity);
+      this.frontPin.addScaledVector(scratch.direction, KNEEL_FRONT_STEP_METRES * frontStepProgress);
       this.frontPin.y -= KNEEL_FRONT_SOLE_SETTLE_METRES * intensity;
       // Flat sole: roll the toe down toward the floor by a bounded amount.
       scratch.rotation.setFromAxisAngle(
@@ -551,14 +589,13 @@ export class NativeStanceSupport {
         this.rearPin.copy(scratch.start).addScaledVector(scratch.direction.normalize(), reach);
       }
       if (this.lowestKneePole(rearThigh, rearKnee, this.rearPin)) {
-        scratch.pole.x += KNEEL_KNEE_POLE_OUTWARD_METRES;
+        scratch.pole.addScaledVector(this.legSideAxis, -KNEEL_KNEE_POLE_OUTWARD_METRES * intensity);
         // Abduct about the hip's forward axis: the knee leaves the sagittal
-        // plane toward its own side.
+        // plane toward the rear leg's own side.
         rearThigh.getWorldPosition(scratch.start);
-        const side = Math.sign(scratch.pole.x - scratch.start.x) || -1;
         scratch.pole
           .sub(scratch.start)
-          .applyAxisAngle(this.abductionAxis, side * KNEEL_REAR_ABDUCTION_RADIANS)
+          .applyAxisAngle(this.abductionAxis, -KNEEL_REAR_ABDUCTION_RADIANS * intensity)
           .add(scratch.start);
       } else {
         rearKnee.getWorldPosition(scratch.pole);
@@ -580,8 +617,9 @@ export class NativeStanceSupport {
         scratch.middle.distanceTo(scratch.end);
       this.frontShortfall = Math.max(0, scratch.start.distanceTo(this.frontPin) - reach * 0.998);
       frontKnee.getWorldPosition(scratch.pole);
-      scratch.pole.z += KNEEL_FRONT_POLE_FORWARD_METRES;
-      scratch.pole.x -= KNEEL_KNEE_POLE_OUTWARD_METRES;
+      scratch.pole
+        .addScaledVector(this.abductionAxis, KNEEL_FRONT_POLE_FORWARD_METRES * intensity)
+        .addScaledVector(this.legSideAxis, KNEEL_KNEE_POLE_OUTWARD_METRES * intensity);
       solveArm(
         { upper: frontThigh, elbow: frontKnee, hand: frontFoot },
         this.frontPin,
@@ -604,6 +642,13 @@ export class NativeStanceSupport {
     this.abductionAxis.set(0, 0, 1).applyQuaternion(scratch.parent);
     this.abductionAxis.y = 0;
     this.abductionAxis.normalize();
+    rearThigh.getWorldPosition(scratch.start);
+    frontThigh.getWorldPosition(scratch.middle);
+    this.legSideAxis.subVectors(scratch.middle, scratch.start).setY(0);
+    if (this.legSideAxis.lengthSq() < 1e-8) {
+      this.legSideAxis.set(1, 0, 0).applyQuaternion(scratch.parent).setY(0);
+    }
+    this.legSideAxis.normalize();
     this.gripSocket?.updateWorldMatrix(true, false);
     const weaponRoom = this.gripSocket
       ? scratch.before.copy(this.weaponLow).applyMatrix4(this.gripSocket.matrixWorld).y -
@@ -630,7 +675,7 @@ export class NativeStanceSupport {
         0,
         Math.min(KNEEL_PELVIS_DROP_METRES, scratch.start.y - desiredHipY, weaponRoom),
       );
-    this.appliedDrop = Math.min(drop, this.appliedDrop + limit);
+    this.appliedDrop = Math.max(this.appliedDrop - limit, Math.min(drop, this.appliedDrop + limit));
     shift(this.appliedDrop, 0);
     // Rear ankle follows the knee target so the shin lies along the floor.
     rearThigh.getWorldPosition(scratch.start);
@@ -654,6 +699,75 @@ export class NativeStanceSupport {
       .slerp(this.nativeRearRotation, 1 - intensity);
     solveRear();
     solveFront();
+  }
+  /** Straighten the hunched torso so the head sits over the hips. */
+  private torsoUp(): void {
+    const spine = this.bone('spine'),
+      chest = this.bone('chest');
+    if (!spine || !chest) {
+      return;
+    }
+    const total = KNEEL_TORSO_UP_RADIANS * this.kneelIntensity;
+    if (total <= 1e-4) {
+      return;
+    }
+    this.straightenTorsoBone(spine, total * KNEEL_TORSO_SPINE_SHARE);
+    this.straightenTorsoBone(chest, total * (1 - KNEEL_TORSO_SPINE_SHARE));
+  }
+  private straightenTorsoBone(node: Object3D, amount: number): void {
+    const scratch = this.scratch;
+    this.save(node);
+    this.adjusted = true;
+    node.getWorldQuaternion(scratch.world);
+    required(node.parent).getWorldQuaternion(scratch.parent);
+    scratch.axis.set(1, 0, 0).applyQuaternion(scratch.world);
+    node.quaternion.copy(
+      scratch.parent
+        .invert()
+        .multiply(scratch.rotation.setFromAxisAngle(scratch.axis, -amount).multiply(scratch.world)),
+    );
+    node.updateWorldMatrix(false, true);
+  }
+  /** Keep a kneeling rifle at low ready while idle and level while aimed. */
+  private setLongGunElevation(weapon: Object3D, elevation: number): void {
+    const hand = this.bone('handRight'),
+      elbow = hand?.parent,
+      upper = elbow?.parent;
+    if (!hand || !elbow || !upper) {
+      return;
+    }
+    const scratch = this.scratch;
+    weapon.updateWorldMatrix(true, false);
+    weapon.getWorldQuaternion(scratch.world);
+    scratch.before.set(1, 0, 0).applyQuaternion(scratch.world).normalize();
+    this.longGunTargetAxis.copy(scratch.before).setY(0);
+    if (this.longGunTargetAxis.lengthSq() < 1e-8) {
+      return;
+    }
+    this.longGunTargetAxis
+      .normalize()
+      .multiplyScalar(Math.cos(elevation))
+      .addScaledVector(scratch.axis.set(0, 1, 0), Math.sin(elevation));
+    scratch.rotation.setFromUnitVectors(scratch.before, this.longGunTargetAxis);
+    hand.getWorldQuaternion(scratch.hand);
+    this.longGunHandRotation.copy(scratch.rotation.multiply(scratch.hand));
+    hand.getWorldPosition(scratch.end);
+    elbow.getWorldPosition(scratch.pole);
+    for (const node of [upper, elbow, hand]) {
+      this.save(node);
+    }
+    if (
+      solveArm({ upper, elbow, hand }, scratch.end, scratch.pole, this.longGunHandRotation, scratch)
+    ) {
+      this.adjusted = true;
+      return;
+    }
+    // At a straight-arm reach limit, preserve the hand position and apply the
+    // orientation at the wrist rather than leaving the muzzle elevated.
+    required(hand.parent).getWorldQuaternion(scratch.parent);
+    hand.quaternion.copy(scratch.parent.invert().multiply(this.longGunHandRotation));
+    hand.updateWorldMatrix(false, true);
+    this.adjusted = true;
   }
   /** Bring the support hand onto the weapon fore-end. The weapon and the
    * primary hand are never modified: only the support arm chain is solved,
@@ -768,6 +882,7 @@ export class NativeStanceSupport {
         node.position.copy(position);
       }
     }
+    this.savedThisFrame.clear();
     this.adjusted = false;
   }
   dispose(): void {

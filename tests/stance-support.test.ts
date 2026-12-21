@@ -4,11 +4,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AnimationMixer,
+  BufferGeometry,
   BoxGeometry,
   LoopRepeat,
   Mesh,
   MeshBasicMaterial,
   Quaternion,
+  SkinnedMesh,
   Vector3,
 } from 'three';
 import type { AnimationClip, Object3D } from 'three';
@@ -23,6 +25,7 @@ const {
   KNEEL_FRONT_SOLE_SETTLE_METRES,
   KNEEL_FRONT_STEP_METRES,
   KNEEL_PELVIS_DROP_METRES,
+  KNEEL_TORSO_UP_RADIANS,
 } = await import('../apps/web/lib/three/stance-support-fit.ts');
 const asset = await publishedActor('granadero');
 const bones = asset.manifest.bones;
@@ -32,6 +35,9 @@ function boneIn(root: Object3D, role: string): Object3D {
     throw Error(`Missing bone: ${role}`);
   }
   return found;
+}
+function bufferGeometry(value: unknown): BufferGeometry | undefined {
+  return value instanceof BufferGeometry ? value : undefined;
 }
 function skeletonCopy(node: Object3D): Object3D {
   const copy = node.clone(false);
@@ -265,6 +271,37 @@ void test('the crouch support hand reaches the weapon and keeps the feet exact',
   fit.dispose();
 });
 
+void test('a kneeling long gun lowers at idle and levels while aimed', () => {
+  const elevationByGesture: Partial<Record<'idle' | 'aim', number>> = {};
+  for (const gesture of ['idle', 'aim'] as const) {
+    const { model } = poseAt(`crouch.${gesture}.long-gun`, 0.5),
+      rightHand = boneIn(model, 'handRight'),
+      weapon = new Mesh(new BoxGeometry(0.9, 0.04, 0.04), new MeshBasicMaterial());
+    weapon.position.x = 0.32;
+    rightHand.add(weapon);
+    const fit = new NativeStanceSupport(model, bones);
+    fit.apply(spec(`crouch.${gesture}.long-gun`), weapon, 1);
+    model.updateMatrixWorld(true);
+    const direction = new Vector3(1, 0, 0).applyQuaternion(
+        weapon.getWorldQuaternion(new Quaternion()),
+      ),
+      elevation = Math.atan2(direction.y, Math.hypot(direction.x, direction.z)) * (180 / Math.PI);
+    elevationByGesture[gesture] = elevation;
+    if (gesture === 'aim') {
+      assert.ok(Math.abs(elevation) <= 5, `aim elevation ${elevation}`);
+    } else {
+      assert.ok(Math.abs(elevation + 15) <= 1, `idle should hold the rifle low: ${elevation}`);
+    }
+    fit.restore();
+    weapon.geometry.dispose();
+    weapon.material.dispose();
+  }
+  assert.ok(
+    (elevationByGesture.aim ?? 0) - (elevationByGesture.idle ?? 0) >= 10,
+    'idle and aim elevations are not visibly distinct',
+  );
+});
+
 void test('the crouch spine re-splits the same lean without moving the chest', () => {
   const { model } = poseAt('crouch.aim.long-gun', 0.5);
   const fit = new NativeStanceSupport(model, bones);
@@ -285,13 +322,18 @@ void test('the crouch spine re-splits the same lean without moving the chest', (
   const chestAfter = pitchOf('chest');
   const spineShareAfter = pitchOf('spine') - pitchOf('hips');
   const chestShareAfter = chestAfter - pitchOf('spine');
-  assert.ok(Math.abs(chestAfter - chestBefore) < 1e-6, `${chestAfter} != ${chestBefore}`);
+  // The torso straightening moves the chest on purpose, within its bound.
+  assert.ok(
+    Math.abs(chestAfter - chestBefore) <= KNEEL_TORSO_UP_RADIANS + 1e-6,
+    `chest moved ${chestAfter - chestBefore}`,
+  );
   assert.ok(
     Math.abs(spineShareAfter - chestShareAfter) <= Math.abs(spineShareBefore - chestShareBefore),
     `the lean was not re-split: spine ${spineShareBefore}->${spineShareAfter} chest ${chestShareBefore}->${chestShareAfter}`,
   );
   assert.ok(
-    Math.abs(spineShareAfter - spineShareBefore) <= CROUCH_SPINE_TRANSFER_MAX_RADIANS + 1e-6,
+    Math.abs(spineShareAfter - spineShareBefore) <=
+      CROUCH_SPINE_TRANSFER_MAX_RADIANS + KNEEL_TORSO_UP_RADIANS + 1e-6,
     'the transfer exceeded its bound',
   );
   fit.restore();
@@ -329,11 +371,64 @@ void test('the kneel is bounded, keeps knees and pelvis off the floor and the fr
     `pelvis drop exceeded its bound: ${hipsBefore - hipsAfter}`,
   );
   assert.ok(hipsAfter > 0, 'pelvis above the floor');
-  for (const role of ['footLeft', 'footRight'] as const) {
-    const knee = boneIn(model, role).parent;
-    assert.ok(knee);
-    assert.ok(knee.getWorldPosition(new Vector3()).y >= 0, `${role} knee under the floor`);
-  }
+  const frontKnee = footLeft.parent,
+    rearFoot = boneIn(model, 'footRight'),
+    rearKnee = rearFoot.parent;
+  assert.ok(frontKnee && rearKnee);
+  assert.ok(frontKnee.getWorldPosition(new Vector3()).y >= 0, 'front knee under the floor');
+  model.updateMatrixWorld(true);
+  const rearKneePosition = rearKnee.getWorldPosition(new Vector3());
+  let lowestRearKneeVertex = Infinity;
+  const surfacePoint = new Vector3();
+  model.traverse((node) => {
+    if (!(node instanceof SkinnedMesh)) {
+      return;
+    }
+    const geometry = bufferGeometry(node.geometry);
+    if (!geometry) {
+      return;
+    }
+    const positions = geometry.getAttribute('position');
+    if (!positions) {
+      return;
+    }
+    for (let index = 0; index < positions.count; index++) {
+      node.getVertexPosition(index, surfacePoint);
+      surfacePoint.applyMatrix4(node.matrixWorld);
+      if (surfacePoint.distanceToSquared(rearKneePosition) <= 0.12 ** 2) {
+        lowestRearKneeVertex = Math.min(lowestRearKneeVertex, surfacePoint.y);
+      }
+    }
+  });
+  assert.ok(Number.isFinite(lowestRearKneeVertex), 'rear knee surface was not measured');
+  assert.ok(
+    lowestRearKneeVertex >= -0.001,
+    `rear knee penetrates the floor: ${lowestRearKneeVertex}`,
+  );
+  const frontThighPosition = frontKnee.parent?.getWorldPosition(new Vector3());
+  const rearThighPosition = rearKnee.parent?.getWorldPosition(new Vector3());
+  assert.ok(frontThighPosition && rearThighPosition);
+  const sideAxis = frontThighPosition.clone().sub(rearThighPosition).setY(0).normalize();
+  const kneeSeparation = sideAxis.dot(
+    frontKnee.getWorldPosition(new Vector3()).sub(rearKnee.getWorldPosition(new Vector3())),
+  );
+  assert.ok(kneeSeparation > 0, `knees crossed sides: ${kneeSeparation}`);
+  const frontKneePosition = frontKnee.getWorldPosition(new Vector3()),
+    frontAnklePosition = footLeft.getWorldPosition(new Vector3()),
+    rearAnklePosition = rearFoot.getWorldPosition(new Vector3()),
+    frontShin = frontAnklePosition.sub(frontKneePosition),
+    rearShin = rearAnklePosition.sub(rearKneePosition),
+    forwardAxis = new Vector3(0, 0, 1)
+      .applyQuaternion(hips.getWorldQuaternion(new Quaternion()))
+      .setY(0)
+      .normalize(),
+    frontShinAngle =
+      Math.atan2(Math.abs(frontShin.dot(forwardAxis)), Math.abs(frontShin.y)) * (180 / Math.PI),
+    rearShinAngle =
+      Math.atan2(Math.abs(rearShin.y), Math.abs(rearShin.dot(forwardAxis))) * (180 / Math.PI);
+  assert.ok(frontShinAngle <= 30, `front shin bends too far from vertical: ${frontShinAngle}`);
+  assert.ok(rearShinAngle <= 15, `rear shin is not near horizontal: ${rearShinAngle}`);
+  assert.ok(rearAnklePosition.y <= 0.08, `rear ankle floats: ${rearAnklePosition.y}`);
   const frontAfter = footLeft.getWorldPosition(new Vector3());
   const step = Math.hypot(frontAfter.x - frontBefore.x, frontAfter.z - frontBefore.z);
   assert.ok(step <= KNEEL_FRONT_STEP_METRES + 1e-6, `front step ${step}`);
