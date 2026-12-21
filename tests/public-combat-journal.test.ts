@@ -9,7 +9,7 @@ import { playerKnownBattle } from '../packages/game/player-known-state.ts';
 import { validateBattleSnapshot } from '../packages/game/validate-battle.js';
 import { validateSectorSnapshot } from '../packages/game/squads.js';
 import { setTestAmmunition } from './typed-ammunition-fixture.ts';
-import { movementStep } from '../packages/game/movement-step.ts';
+import { movementStep, consolidateMarchJournal } from '../packages/game/movement-step.ts';
 
 const tiles = (width = 20, height = 8) =>
   Array.from({ length: width * height }, (_, i) => ({
@@ -87,14 +87,14 @@ void test('partial exploration wound steps omit zero-loss reports without changi
   assert.deepEqual(state, before);
   let next = state,
     continuation;
-  for (const [index, hp] of [50, 47, 47].entries()) {
+  for (const [index, hp] of [50, 50, 47].entries()) {
     const result = movementStep(next, { type: 'move', unitId: 'p', x: 4, y: 3 }, continuation);
     next = result.state;
     continuation = result.continuation;
     assert.equal(next.lastError, null);
     assert.equal(result.status, index === 2 ? 'completed' : 'moving');
-    assert.equal(next.elapsedSeconds, 3 * (index + 1));
-    assert.equal(next.bleedSeconds, index === 1 ? 0 : 3);
+    assert.equal(next.elapsedSeconds, 2 * (index + 1));
+    assert.equal(next.bleedSeconds, [2, 4, 0][index]);
     assert.equal(present(next.units[0]).hp, hp);
     assert.equal(present(next.units[0]).bleeding, 3);
     assert.equal(next.log.filter((text) => text === zero).length, 1);
@@ -103,7 +103,7 @@ void test('partial exploration wound steps omit zero-loss reports without changi
       1,
     );
     assert.ok(!journal(next).includes(zero));
-    assert.equal(journal(next).filter((text) => text === loss).length, index === 0 ? 0 : 1);
+    assert.equal(journal(next).filter((text) => text === loss).length, index === 2 ? 1 : 0);
   }
   assert.ok(
     journal(next).includes('Herido avanza 2 casillas.'),
@@ -113,6 +113,110 @@ void test('partial exploration wound steps omit zero-loss reports without changi
   assert.deepEqual(restored.publicJournal, next.publicJournal);
   assert.deepEqual(present(playerKnownBattle(restored)).journal, publicCombatJournal(next));
   assert.deepEqual(state, before);
+});
+
+void test('a group march merges only inside its order and keeps log and public journal consistent', () => {
+  const state = createBattle(
+    [
+      { id: 'a', name: 'A', x: 1, y: 1 },
+      { id: 'b', name: 'B', x: 1, y: 2 },
+    ],
+    { width: 8, height: 8, seed: 45, tiles: tiles(8, 8), exploration: true, enemies: [] },
+  );
+  const entries = (list: [number, string][]) => list.map(([turn, text]) => ({ turn, text }));
+  const arrange = (log: string[], journal: [number, string][]) => {
+    state.log = [...log];
+    state.publicJournal = { version: 1, entries: entries(journal) };
+    // The group order started before its newest cell line was appended.
+    return { logStart: log.length - 1, journalStart: journal.length - 1 };
+  };
+  state.turn = 2;
+  // (a) A separate individual order stands between the old march line and the
+  // new group march: the order boundary refuses the old line.
+  let bounds = arrange(
+    ['A avanza 1 casilla.', 'A se agacha.', 'A avanza 1 casilla.'],
+    [
+      [1, 'A avanza 1 casilla.'],
+      [1, 'A se agacha.'],
+      [2, 'A avanza 1 casilla.'],
+    ],
+  );
+  consolidateMarchJournal(state, 'A', bounds);
+  assert.deepEqual(state.log, ['A avanza 1 casilla.', 'A se agacha.', 'A avanza 1 casilla.']);
+  assert.deepEqual(state.publicJournal, {
+    version: 1,
+    entries: entries([
+      [1, 'A avanza 1 casilla.'],
+      [1, 'A se agacha.'],
+      [2, 'A avanza 1 casilla.'],
+    ]),
+  });
+  // (b) An earlier-turn march line sits between two marches: the order
+  // boundary and the public-journal turn refuse it.
+  bounds = arrange(
+    ['A avanza 2 casillas.', 'B avanza 1 casilla.', 'A avanza 1 casilla.'],
+    [
+      [1, 'A avanza 2 casillas.'],
+      [1, 'B avanza 1 casilla.'],
+      [2, 'A avanza 1 casilla.'],
+    ],
+  );
+  consolidateMarchJournal(state, 'A', bounds);
+  assert.deepEqual(state.log, [
+    'A avanza 2 casillas.',
+    'B avanza 1 casilla.',
+    'A avanza 1 casilla.',
+  ]);
+  assert.deepEqual(state.publicJournal, {
+    version: 1,
+    entries: entries([
+      [1, 'A avanza 2 casillas.'],
+      [1, 'B avanza 1 casilla.'],
+      [2, 'A avanza 1 casilla.'],
+    ]),
+  });
+  // (c) Consecutive same-turn solo marches by the group members sit right
+  // before the group order: they are outside its boundary and stay separate.
+  bounds = arrange(
+    ['A avanza 1 casilla.', 'B avanza 1 casilla.', 'A avanza 1 casilla.'],
+    [
+      [2, 'A avanza 1 casilla.'],
+      [2, 'B avanza 1 casilla.'],
+      [2, 'A avanza 1 casilla.'],
+    ],
+  );
+  consolidateMarchJournal(state, 'A', bounds);
+  assert.deepEqual(state.log, [
+    'A avanza 1 casilla.',
+    'B avanza 1 casilla.',
+    'A avanza 1 casilla.',
+  ]);
+  assert.deepEqual(state.publicJournal, {
+    version: 1,
+    entries: entries([
+      [2, 'A avanza 1 casilla.'],
+      [2, 'B avanza 1 casilla.'],
+      [2, 'A avanza 1 casilla.'],
+    ]),
+  });
+  // (d) Inside one order the same round still merges in both records.
+  arrange(
+    ['A avanza 1 casilla.', 'B avanza 1 casilla.', 'A avanza 1 casilla.'],
+    [
+      [2, 'A avanza 1 casilla.'],
+      [2, 'B avanza 1 casilla.'],
+      [2, 'A avanza 1 casilla.'],
+    ],
+  );
+  consolidateMarchJournal(state, 'A', { logStart: 0, journalStart: 0 });
+  assert.deepEqual(state.log, ['A avanza 2 casillas.', 'B avanza 1 casilla.']);
+  assert.deepEqual(state.publicJournal, {
+    version: 1,
+    entries: entries([
+      [2, 'A avanza 2 casillas.'],
+      [2, 'B avanza 1 casilla.'],
+    ]),
+  });
 });
 
 void test('the observed last casualty and attacker remain readable after defeat and save', () => {

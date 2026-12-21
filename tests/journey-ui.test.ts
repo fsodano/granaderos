@@ -125,8 +125,8 @@ void test('arrival buttons withdraw and redirect immediately through the real ca
   await click(confirm);
   assert.equal(present(actions.at(-1)).type, 'redirectJourney');
   assert.equal(present(current).lastError, null);
-  assert.equal(present(current).hour, 2);
-  assert.equal(present(current).secondOfHour ?? 0, 0);
+  assert.equal(present(current).hour, 1);
+  assert.equal(present(current).secondOfHour ?? 0, 1200);
   assert.notEqual(present(pendingArrivalDecisions(current)[0]).id, decisionId);
   assert.ok(document.querySelector('[aria-label^="Decisión al llegar"]'));
   assert.equal(

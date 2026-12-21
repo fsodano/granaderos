@@ -19,6 +19,7 @@ import {
 } from '../../../packages/game/public/game-runtime-api.ts';
 import { surfaceMotionPoint, type SurfaceRenderOffset } from '../lib/tactical-elevation';
 import { movementStepDuration } from '../lib/three/movement-timing';
+import { easedTravel } from './unit-motion-easing';
 import { TILE_METRES } from '../lib/three/projection';
 import type { ClimbGeometry } from '../lib/three/climb-contact-fit';
 
@@ -59,6 +60,12 @@ type Track = {
   duration: number;
   direction: number;
   preservedDirection?: number | undefined;
+  /** A continuous move restarts tracks per cell: only the first gets the
+   * start ramp, only the last gets the end ramp. */
+  rampIn: boolean;
+  /** Cleared when a successor track arrives, so the end ramp belongs to the
+   * final track of the move by position, not to a moving-id flag. */
+  final: boolean;
 };
 function routePoint(points: readonly Point[], index: number): Point {
   const point = points[index];
@@ -344,6 +351,7 @@ export function useUnitMotion(
   continuingIds ??= presentedContinuing;
   const previous = useRef(battle),
     tracks = useRef(new Map<string, Track>()),
+    moveCounts = useRef(new Map<string, number>()),
     positions = useRef<Record<string, Motion>>({});
   const previousVisible = useRef(visibleIds);
   const [snapshot, setSnapshot] = useState<Record<string, Motion>>({});
@@ -430,7 +438,14 @@ export function useUnitMotion(
             duration: 0,
             direction: preservedDirection ?? positions.current[key]?.direction ?? 3,
             preservedDirection,
+            rampIn: (moveCounts.current.get(key) ?? 0) === 0,
+            final: true,
           };
+        moveCounts.current.set(key, (moveCounts.current.get(key) ?? 0) + 1);
+        const predecessor = tracks.current.get(key);
+        if (predecessor) {
+          predecessor.final = false;
+        }
         track.duration = track.steps.reduce((sum, step) => sum + step, 0);
         tracks.current.set(key, track);
         started.push(track);
@@ -497,12 +512,17 @@ export function useUnitMotion(
       for (const [id, track] of tracks.current) {
         const elapsed = Math.max(0, time - track.start),
           last = track.points.length - 1,
-          animationElapsed = track.animationOffset + Math.min(elapsed, track.duration);
+          animationElapsed = track.animationOffset + Math.min(elapsed, track.duration),
+          // One global warp keeps waypoint boundaries smooth: the ramp exists
+          // only at the start and end of the continuous move.
+          // The end ramp belongs to the track that ends the move; middle
+          // tracks cruise.
+          easedElapsed = easedTravel(elapsed, track.duration, track.rampIn, track.final);
         let index = 0,
           segmentStart = 0;
         while (
           index < last &&
-          elapsed + 0.000001 >= segmentStart + stepDuration(track.steps, index)
+          easedElapsed + 0.000001 >= segmentStart + stepDuration(track.steps, index)
         ) {
           segmentStart += stepDuration(track.steps, index);
           index++;
@@ -513,7 +533,7 @@ export function useUnitMotion(
               ? 1
               : Math.min(
                   1,
-                  Math.max(0, (elapsed - segmentStart) / stepDuration(track.steps, segment)),
+                  Math.max(0, (easedElapsed - segmentStart) / stepDuration(track.steps, segment)),
                 );
         let travelled = 0;
         for (let i = 0; i < segment; i++) {
@@ -556,6 +576,10 @@ export function useUnitMotion(
             ...(continuing ? { elapsedMs: animationElapsed } : {}),
           };
           tracks.current.delete(id);
+          if (!continuing) {
+            // The move is over: the next one starts with its own start ramp.
+            moveCounts.current.delete(id);
+          }
           continue;
         }
         nextFinish = Math.min(nextFinish, track.start + track.duration);

@@ -29,7 +29,7 @@ function hostileArrival() {
   present(campaign.sectors['buenos_aires']).owner = 'royalist';
   campaign = order(campaign, { type: 'attack', sector: 'buenos_aires', queue: true });
   campaign = order(campaign, { type: 'wait', hours: 24 });
-  assert.equal(seconds(campaign), 7200);
+  assert.equal(seconds(campaign), 4800);
   assert.equal(present(currentJourney(campaign)).status, 'ready');
   return campaign;
 }
@@ -76,8 +76,8 @@ void test('campaign zero-time withdrawal reversal creates a fresh paused decisio
   assert.equal(present(preview.action).type, 'redirectJourney');
   assert.equal(preview.hours, 0);
   campaign = restore(order(campaign, present(preview.action)));
-  assert.equal(seconds(campaign), 7200);
-  assert.equal(present(currentJourney(campaign)).elapsed, 2);
+  assert.equal(seconds(campaign), 4800);
+  assert.equal(present(currentJourney(campaign)).elapsed, 1);
   assert.equal(present(currentJourney(campaign)).status, 'ready');
   assert.notEqual(present(currentDecision(campaign)).id, present(firstDecision).id);
   assert.deepEqual(campaign.resources, resources);
@@ -96,24 +96,24 @@ void test('one-minute campaign withdrawal returns in one minute and preserves co
   const firstDecisionId = present(present(currentJourney(campaign)).arrivalDecision).id;
   campaign = order(campaign, { type: 'advanceStrategicTime', seconds: 60 });
   assert.equal(present(currentJourney(campaign)).elapsed, 1);
-  assert.equal(present(currentJourney(campaign)).elapsedSecond, 3540);
+  assert.equal(present(currentJourney(campaign)).elapsedSecond, 1140);
   const beforeRedirection = restore(campaign);
   campaign = restore(redirectToHostileSector(beforeRedirection));
   assert.equal(seconds(campaign), seconds(beforeRedirection));
-  assert.equal(present(currentJourney(campaign)).elapsedSecond, 3540);
-  assert.equal(present(currentJourney(campaign)).pendingSeconds, 60);
+  assert.equal(present(currentJourney(campaign)).elapsedSecond, 1140);
+  assert.equal(present(currentJourney(campaign)).pendingSeconds, 1260);
   assert.deepEqual(campaign.characters, beforeRedirection.characters);
   assert.deepEqual(campaign.resources, beforeRedirection.resources);
   campaign = order(campaign, { type: 'advanceStrategicTime', seconds: 59 });
   assert.equal(present(currentJourney(campaign)).status, 'moving');
-  assert.equal(present(currentJourney(campaign)).elapsedSecond, 3599);
+  assert.equal(present(currentJourney(campaign)).elapsedSecond, 1199);
   campaign = restore(order(campaign, { type: 'advanceStrategicTime', seconds: 3600 }));
-  assert.equal(seconds(campaign), 7320);
+  assert.equal(seconds(campaign), 4920);
   assert.equal(present(currentJourney(campaign)).status, 'ready');
-  assert.equal(present(currentJourney(campaign)).pendingSeconds, 120);
-  assert.equal(present(currentJourney(campaign)).travelledSeconds, 7320);
+  assert.equal(present(currentJourney(campaign)).pendingSeconds, 1320);
+  assert.equal(present(currentJourney(campaign)).travelledSeconds, 4920);
   assert.notEqual(present(currentDecision(campaign)).id, firstDecisionId);
-  assert.equal(present(currentDecision(campaign)).arrivedAtSeconds, 7320);
+  assert.equal(present(currentDecision(campaign)).arrivedAtSeconds, 4920);
 });
 
 void test('withdrawal can redirect to a different safe sector while retaining the return distance', () => {
@@ -125,14 +125,14 @@ void test('withdrawal can redirect to a different safe sector while retaining th
   assert.equal(seconds(campaign), seconds(before));
   assert.equal(present(status).returning, true);
   assert.equal(present(status).destination, 'cell-26-27');
-  assert.equal(present(status).elapsedSeconds, 7140);
+  assert.equal(present(status).elapsedSeconds, 4740);
   assert.deepEqual(campaign.resources, before.resources);
   for (let turn = 0; turn < 30 && currentJourney(campaign); turn++) {
     campaign = order(campaign, { type: 'advanceStrategicTime', seconds: 3600 });
   }
   assert.equal(currentJourney(campaign), undefined);
   assert.equal(campaign.location, 'cell-26-27');
-  assert.equal(seconds(campaign), 43200);
+  assert.equal(seconds(campaign), 28800);
 });
 
 void test('fight resolves the selected decision and prepares the same squad at its physical entry', () => {
@@ -178,10 +178,10 @@ void test('old saved arrival records restore deterministic decision identities w
   const first = currentDecision(restore(legacy));
   const second = currentDecision(restore(legacy));
   assert.equal(present(first).id, present(second).id);
-  assert.equal(present(first).arrivedAtSeconds, 7200);
+  assert.equal(present(first).arrivedAtSeconds, 4800);
   const reversed = redirectToHostileSector(withdraw(restore(legacy)));
   assert.notEqual(present(currentDecision(reversed)).id, present(first).id);
-  assert.equal(seconds(reversed), 7200);
+  assert.equal(seconds(reversed), 4800);
 });
 
 void test('simultaneous arrivals keep the clock paused until each independent decision is resolved', () => {
@@ -195,8 +195,8 @@ void test('simultaneous arrivals keep the clock paused until each independent de
   campaign = restore(order(campaign, { type: 'wait', hours: 24 }));
   const decisions = pendingArrivalDecisions(campaign);
   assert.equal(decisions.length, 2);
-  assert.equal(present(decisions[0]).arrivedAtSeconds, 7200);
-  assert.equal(present(decisions[1]).arrivedAtSeconds, 7200);
+  assert.equal(present(decisions[0]).arrivedAtSeconds, 4800);
+  assert.equal(present(decisions[1]).arrivedAtSeconds, 4800);
   assert.notEqual(present(decisions[0]).id, present(decisions[1]).id);
   campaign = order(campaign, {
     type: 'withdrawOnArrival',
@@ -213,12 +213,12 @@ void test('simultaneous arrivals keep the clock paused until each independent de
     decisionId: present(decisions[1]).id,
   });
   campaign = restore(order(campaign, { type: 'advanceStrategicTime', seconds: 60 }));
-  assert.equal(seconds(campaign), 7260);
+  assert.equal(seconds(campaign), 4860);
   assert.equal(pendingArrivalDecisions(campaign).length, 0);
   assert.ok(
     campaign.squads.every(
       (squad) =>
-        present(squad.journey).elapsed === 1 && present(squad.journey).elapsedSecond === 3540,
+        present(squad.journey).elapsed === 1 && present(squad.journey).elapsedSecond === 1140,
     ),
   );
 });
@@ -228,16 +228,16 @@ void test('a wait with whole-hour input stops at the fractional-minute return bo
   campaign = order(campaign, { type: 'advanceStrategicTime', seconds: 60 });
   campaign = redirectToHostileSector(campaign);
   campaign = restore(order(campaign, { type: 'wait', hours: 24 }));
-  assert.equal(seconds(campaign), 7320);
-  assert.equal(present(currentDecision(campaign)).arrivedAtSeconds, 7320);
-  assert.equal(present(currentJourney(campaign)).travelledSeconds, 7320);
+  assert.equal(seconds(campaign), 4920);
+  assert.equal(present(currentDecision(campaign)).arrivedAtSeconds, 4920);
+  assert.equal(present(currentJourney(campaign)).travelledSeconds, 4920);
 });
 
 void test('a nonqueued attack also requires the arrival decision before deployment', () => {
   const initial = initialCampaign();
   present(initial.sectors['buenos_aires']).owner = 'royalist';
   const campaign = order(initial, { type: 'attack', sector: 'buenos_aires' });
-  assert.equal(seconds(campaign), 7200);
+  assert.equal(seconds(campaign), 4800);
   assert.equal(campaign.sectorEntryRequest, null);
   assert.equal(present(currentJourney(campaign)).status, 'ready');
   assert.equal(pendingArrivalDecisions(campaign).length, 1);
@@ -389,4 +389,36 @@ void test('a friendly waypoint uses one safe journey revision for its complete a
   );
   assert.equal(accepted.location, firstWaypoint);
   assert.equal(seconds(accepted), arrivalSecond);
+});
+
+void test('city journey records written before the movement pace still restore', () => {
+  // Literal old records: 1 h between adjacent city cells and 2 h for the
+  // Buenos Aires-Retiro street link (three cells at one hour each).
+  const records = [
+    { legHours: 1, location: 'cell-13-5', path: ['cell-13-5', 'cell-14-5'] },
+    { legHours: 2, location: 'retiro', path: ['retiro', 'buenos_aires'] },
+  ];
+  for (const { legHours, location, path } of records) {
+    const campaign = initialCampaign();
+    campaign.location = location;
+    present(campaign.squads[0]).location = location;
+    present(campaign.squads[0]).journey = {
+      version: 1,
+      id: `old-city-${legHours}`,
+      path,
+      mode: 'march',
+      startedAt: campaign.hour,
+      legHours,
+      elapsed: 0,
+      status: 'moving',
+      returning: false,
+      reason: null,
+      purpose: 'travel',
+      travelledSeconds: 0,
+      legPaid: false,
+      arrivalSequence: 0,
+    };
+    const restored = decodeSave(encodeSave(campaign));
+    assert.equal(present(restored.campaign.squads[0]).journey?.legHours, legHours);
+  }
 });

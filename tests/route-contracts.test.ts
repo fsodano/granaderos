@@ -136,7 +136,7 @@ void test('daylight preparation waits at the friendly origin before any hostile 
     'buenos_aires',
   );
   assert.equal(staged.location, 'retiro');
-  assert.equal(staged.hour, 4);
+  assert.equal(staged.hour, 5);
   assert.equal(pendingArrivalDecisions(staged).length, 0);
   assert.ok(staged.squads.every((group) => !group.journey));
   const arrived = order(staged, { type: 'attack', sector: 'buenos_aires' });

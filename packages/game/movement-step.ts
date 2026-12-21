@@ -51,6 +51,88 @@ function reject(state: BattleSnapshot, reason: string): MovementStepResult {
   return stopped(next);
 }
 
+const marchCount = (text: string | undefined, name: string): number | null => {
+  const prefix = `${name} avanza `;
+  if (!text?.startsWith(prefix)) {
+    return null;
+  }
+  const match = /^(\d+) casillas?\.$/.exec(text.slice(prefix.length));
+  return match ? Number(match[1]) : null;
+};
+
+/** Merge the newest one-cell march line into this unit's earlier march summary.
+ * Solo movement only merges with the line immediately before it, as it always
+ * did. A round-robin group march passes the log and public-journal lengths
+ * recorded when its order began, so it merges only inside that order and never
+ * into lines from an earlier one. The log merges only when the matching
+ * public-journal entry does.
+ */
+export function consolidateMarchJournal(
+  state: BattleSnapshot,
+  unitName: string,
+  {
+    logStart,
+    journalStart,
+  }: { logStart?: number | undefined; journalStart?: number | undefined } = {},
+): void {
+  const bounded = logStart !== undefined,
+    suffix = ' casillas.',
+    line = state.log.at(-1);
+  if (line !== `${unitName} avanza 1 casilla.`) {
+    return;
+  }
+  for (
+    let index = state.log.length - 2;
+    index >= (bounded ? logStart : state.log.length - 2);
+    index--
+  ) {
+    const previous = state.log[index];
+    if (previous === undefined) {
+      return;
+    }
+    const count = marchCount(previous, unitName);
+    if (count === null) {
+      // Inside one group order, another member's march line is part of the
+      // same round; anything else ends the scan. Solo movement stops at once.
+      if (bounded && /^.+ avanza \d+ casillas?\.$/.test(previous)) {
+        continue;
+      }
+      return;
+    }
+    if (!Number.isInteger(count)) {
+      return;
+    }
+    const merged = `${unitName} avanza ${count + 1}${suffix}`,
+      entries = storedCombatJournal(state),
+      latest = entries.at(-1);
+    let journalIndex = -1;
+    if (latest?.text === line) {
+      const floor = bounded ? (journalStart ?? 0) : entries.length - 2;
+      for (let position = entries.length - 2; position >= floor; position--) {
+        const prior = entries[position];
+        if (prior?.text === previous && prior.turn === latest.turn) {
+          journalIndex = position;
+          break;
+        }
+        if (!bounded) {
+          break;
+        }
+      }
+    }
+    if (bounded && journalIndex < 0) {
+      return;
+    }
+    state.log[index] = merged;
+    state.log.splice(state.log.length - 1, 1);
+    if (journalIndex >= 0 && latest) {
+      entries[journalIndex] = { turn: latest.turn, text: merged };
+      entries.splice(entries.length - 1, 1);
+      state.publicJournal = { version: 1, entries };
+    }
+    return;
+  }
+}
+
 /** Commit one reached cell. The remaining route is a plan, never paid state.
  * Every step still passes through the ordinary movement/visibility/clock rules.
  * Callers discard the continuation whenever the destination or gait changes.
@@ -197,33 +279,7 @@ export function movementStep(
   // Keep one readable line for an uninterrupted exploration march. Intervening
   // civilian, contact or other events retain their original journal entries.
   if (continuation && state.mode === 'exploration') {
-    const prefix = `${unit.name} avanza `,
-      suffix = ' casillas.',
-      previous = state.log.at(-1),
-      line = next.log.at(-1);
-    const match = previous?.startsWith(prefix)
-      ? /^(\d+) casillas?\.$/.exec(previous.slice(prefix.length))
-      : null;
-    if (match && line === `${prefix}1 casilla.`) {
-      const count = Number(match[1]),
-        index = next.log.length - 2;
-      if (Number.isInteger(count) && next.log[index] === previous) {
-        next.log.splice(index, 2, `${prefix}${count + 1}${suffix}`);
-        const entries = storedCombatJournal(next),
-          prior = entries.at(-2),
-          latest = entries.at(-1);
-        if (
-          prior &&
-          latest &&
-          prior.text === previous &&
-          latest.text === line &&
-          prior.turn === latest.turn
-        ) {
-          entries.splice(-2, 2, { turn: latest.turn, text: `${prefix}${count + 1}${suffix}` });
-          next.publicJournal = { version: 1, entries };
-        }
-      }
-    }
+    consolidateMarchJournal(next, unit.name);
   }
   if (
     !ready(actor) ||

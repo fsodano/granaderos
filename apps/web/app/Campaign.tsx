@@ -28,6 +28,7 @@ import {
 } from '../../../packages/game/public/game-runtime-api.ts';
 import { campaignUI } from '../lib/campaign-ui';
 import { campaignFactionName, campaignTransportName } from '../lib/campaign-labels';
+import { travelTime } from '../lib/travel-time';
 
 import StrategicMap from './StrategicMap';
 import StrategicPanel from './StrategicPanel';
@@ -493,7 +494,7 @@ export default function Campaign({
           <p aria-live="polite">
             {candidate
               ? cardPreview?.valid
-                ? `${cardPreview.path.map((id: string) => place(id)?.grid).join(' → ')} · ${cardPreview.hours} h${cardPreview.action?.type === 'attack' ? ' · Avance al límite enemigo' : ''}`
+                ? `${cardPreview.path.map((id: string) => place(id)?.grid).join(' → ')} · ${travelTime(cardPreview.hours)}${cardPreview.action?.type === 'attack' ? ' · Avance al límite enemigo' : ''}`
                 : cardPreview?.reason
               : 'Elegí un destino en el mapa.'}
           </p>

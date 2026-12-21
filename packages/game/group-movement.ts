@@ -22,9 +22,24 @@ import { sameCell, sameSurface, spaceKey, surfaceAt, tacticalLevel } from './tac
 import { planningPoint, moveOrder } from './tactical-planning-space.ts';
 import { actBattle, getReachable, teamCanSee, knownArtillery } from './tactical.js';
 import { movementStance } from './tactical-condition.js';
-import { movementStep } from './movement-step.ts';
+import { movementStep, consolidateMarchJournal } from './movement-step.ts';
+import { storedCombatJournal } from './combat-journal.js';
 
 export const GROUP_FALLBACK_RADIUS = 2;
+const finishedGroupStatuses = new Set(['arrived', 'skipped', 'blocked', 'partial', 'stopped']);
+const unfinishedMember = (member: { status?: string } | undefined): boolean =>
+  Boolean(member && !finishedGroupStatuses.has(member.status ?? ''));
+/** Round-robin cursor: every unfinished member takes its next paid cell before
+ * any member takes a second one, so the formation advances together. */
+function nextMemberIndex(members: readonly { status?: string }[], from: number): number {
+  for (let offset = 1; offset <= members.length; offset++) {
+    const index = (from + offset) % members.length;
+    if (unfinishedMember(members[index])) {
+      return index;
+    }
+  }
+  return members.length;
+}
 function requiredUnit(state: BattleSnapshot, id: string): BattleUnit {
   const unit = state.units.find((member) => String(member.id) === id);
   if (!unit) {
@@ -43,7 +58,9 @@ const safe = (s: BattleSnapshot) =>
   !s.enemyTurn &&
   !s.reactionStack?.length;
 const invalid = (reason: string): GroupPlan => ({ ok: false, reason, request: null, members: [] });
-function unableReason(u: BattleUnit, movement: MovementMode | undefined) {
+/** Why this combatant cannot join a group march, or an empty string when able.
+ * Shared with the roster so a group never selects a member the plan would refuse. */
+export function groupMarchReason(u: BattleUnit, movement: MovementMode | undefined) {
   if (u.hp <= 0) {
     return 'El combatiente ha caído.';
   }
@@ -194,7 +211,7 @@ export function planGroupMove(state: BattleSnapshot, request: GroupMoveAction): 
   if (request.movementIntent !== undefined && request.movementIntent !== 'forward') {
     return invalid('Retroceder o avanzar de costado requiere una orden individual.');
   }
-  const anchorReason = unableReason(anchor, request.movement);
+  const anchorReason = groupMarchReason(anchor, request.movement);
   if (anchorReason) {
     return invalid(`El combatiente de referencia no puede marchar. ${anchorReason}`);
   }
@@ -221,7 +238,7 @@ export function planGroupMove(state: BattleSnapshot, request: GroupMoveAction): 
         x: request.x + unit.x - anchor.x,
         y: request.y + unit.y - anchor.y,
       },
-      reason = unableReason(unit, request.movement);
+      reason = groupMarchReason(unit, request.movement);
     const base: PlannedMember = {
       unitId: String(unit.id),
       from,
@@ -299,7 +316,7 @@ export function executeGroupMove(
       members.push({ ...base, status: 'stopped', reason: stopReason });
       continue;
     }
-    const reason = unableReason(unit, plan.request.movement);
+    const reason = groupMarchReason(unit, plan.request.movement);
     if (reason) {
       members.push({ ...base, status: 'skipped', reason });
       continue;
@@ -375,7 +392,7 @@ export function executeGroupMove(
           ? distance(destination, entry.desired)
             ? 'Puesto ajustado a una casilla accesible.'
             : ''
-          : unableReason(actual, plan.request.movement) ||
+          : groupMarchReason(actual, plan.request.movement) ||
             'El combatiente no pudo completar la ruta.',
     });
     if (next.pendingSectorOperation) {
@@ -386,6 +403,8 @@ export function executeGroupMove(
         route: null,
         orders: [...orders],
         startSeconds: state.elapsedSeconds ?? 0,
+        logStart: state.log.length,
+        journalStart: storedCombatJournal(state).length,
       };
       for (const [index, member] of members.entries()) {
         progress.members[index] = { ...member };
@@ -446,8 +465,10 @@ export function resumeGroupMove(state: BattleSnapshot): BattleSnapshot {
 
 /** Browser walking pays one actor's next cell, then waits for its animation.
  * The initial formation goals stay fixed until the user replaces the command.
- * A continuation contains planning/report data only; every paid cell still
- * passes through movementStep and the ordinary collision/contact rules.
+ * Members take turns, one paid cell each, so the formation advances together;
+ * elapsed time remains the sum of those legal cells. A continuation contains
+ * planning/report data only; every paid cell still passes through movementStep
+ * and the ordinary collision/contact rules.
  */
 export function groupMovementStep(
   state: BattleSnapshot,
@@ -506,11 +527,18 @@ export function groupMovementStep(
       continuation.index <= ids.length &&
       Array.isArray(continuation.orders) &&
       Number.isFinite(continuation.startSeconds) &&
-      continuation.startSeconds <= (state.elapsedSeconds ?? 0);
+      continuation.startSeconds <= (state.elapsedSeconds ?? 0) &&
+      (continuation.logStart === undefined ||
+        (Number.isInteger(continuation.logStart) && continuation.logStart >= 0)) &&
+      (continuation.journalStart === undefined ||
+        (Number.isInteger(continuation.journalStart) && continuation.journalStart >= 0));
     if (!valid) {
       return invalidResult('La formación ya no corresponde a la orden de marcha.');
     }
     progress = structuredClone(continuation);
+    // A continuation saved before the boundary existed merges nothing back.
+    progress.logStart ??= state.log.length;
+    progress.journalStart ??= storedCombatJournal(state).length;
   } else {
     const plan = planGroupMove(state, request);
     if (!plan.ok) {
@@ -523,6 +551,8 @@ export function groupMovementStep(
       route: null,
       orders: [],
       startSeconds: state.elapsedSeconds ?? 0,
+      logStart: state.log.length,
+      journalStart: storedCombatJournal(state).length,
     };
   }
   const report = (next: BattleSnapshot, status: string, reason = ''): GroupMovementReport => ({
@@ -545,10 +575,10 @@ export function groupMovementStep(
         energyBefore: entry.energyBefore ?? unit.energy,
         energyAfter: unit.energy,
       };
-    const reason = unableReason(unit, progress.request.movement);
+    const reason = groupMarchReason(unit, progress.request.movement);
     if (reason) {
       progress.members[progress.index] = { ...base, status: 'skipped', reason };
-      progress.index++;
+      progress.index = nextMemberIndex(progress.members, progress.index);
       progress.route = null;
       continue;
     }
@@ -567,7 +597,7 @@ export function groupMovementStep(
         status: 'blocked',
         reason: 'La ruta hacia su puesto está bloqueada.',
       };
-      progress.index++;
+      progress.index = nextMemberIndex(progress.members, progress.index);
       progress.route = null;
       continue;
     }
@@ -577,7 +607,7 @@ export function groupMovementStep(
         destination: point(destination, Boolean(state.upperSurfaces?.length)),
         status: 'arrived',
       };
-      progress.index++;
+      progress.index = nextMemberIndex(progress.members, progress.index);
       progress.route = null;
       continue;
     }
@@ -618,13 +648,17 @@ export function groupMovementStep(
         status: 'blocked',
         reason: next.lastError ?? 'La ruta hacia su puesto está bloqueada.',
       };
-      progress.index++;
+      progress.index = nextMemberIndex(progress.members, progress.index);
       progress.route = null;
       continue;
     }
     // Replay receipts name only the cell that was actually reached. A later
     // redirect must never charge for the discarded formation destination.
     progress.orders.push({ ...action, ...point(actual, Boolean(next.upperSurfaces?.length)) });
+    consolidateMarchJournal(next, unit.name, {
+      logStart: progress.logStart,
+      journalStart: progress.journalStart,
+    });
     const contact = !safe(next),
       arrived = sameCell(actual, destination);
     progress.members[progress.index] = {
@@ -645,15 +679,14 @@ export function groupMovementStep(
       reason: contact
         ? 'Contacto enemigo: el movimiento del grupo se detuvo.'
         : result.status === 'stopped'
-          ? unableReason(actual, progress.request.movement)
+          ? groupMarchReason(actual, progress.request.movement)
           : '',
     };
     progress.route = result.continuation;
     if (contact) {
-      for (let index = progress.index + 1; index < progress.members.length; index++) {
-        const member = progress.members[index];
-        if (!member) {
-          throw new Error('Falta un miembro de la formación.');
+      for (const [index, member] of progress.members.entries()) {
+        if (index === progress.index || !unfinishedMember(member)) {
+          continue;
         }
         progress.members[index] = {
           ...member,
@@ -661,6 +694,7 @@ export function groupMovementStep(
           reason: 'Contacto enemigo: el movimiento del grupo se detuvo.',
         };
       }
+      progress.route = null;
       return {
         state: next,
         unitId: entry.unitId,
@@ -669,10 +703,10 @@ export function groupMovementStep(
         report: report(next, 'contact', 'Contacto enemigo: el movimiento del grupo se detuvo.'),
       };
     }
-    if (result.status !== 'moving') {
-      progress.index++;
-      progress.route = null;
-    }
+    // Rotate after every paid cell. The next member re-plans from the current
+    // positions, so no member walks a second cell before the others move.
+    progress.index = nextMemberIndex(progress.members, progress.index);
+    progress.route = null;
     const complete = progress.index >= progress.members.length,
       status = complete
         ? progress.members.every((m) => m.status === 'arrived')

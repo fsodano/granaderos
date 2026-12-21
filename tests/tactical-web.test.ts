@@ -37,7 +37,7 @@ void test('movement spends AP and never mutates source', () => {
   const s = battle();
   present(s.units[1]).overwatch = false;
   const n = actBattle(s, { type: 'move', unitId: 0, x: 3, y: 1 });
-  assert.equal(present(n.units[0]).ap, 84);
+  assert.equal(present(n.units[0]).ap, 90);
   assert.equal(present(s.units[0]).x, 1);
   assert.equal(present(n.units[0]).momentum, 2);
 });
@@ -45,7 +45,7 @@ void test('walls and occupied squares cannot be traversed', () => {
   const s = battle();
   present(s.tiles.find((t) => t.x === 2 && t.y === 1)).blocked = true;
   const p = getReachable(s, '0').find((p) => p.x === 3 && p.y === 1);
-  assert.equal(present(p).cost, 32);
+  assert.equal(present(p).cost, 20);
   assert.ok(!getReachable(s, '0').some((p) => p.x === 6 && p.y === 1));
 });
 void test('prone reload multiplier and double-barrel partial reload', () => {
@@ -311,7 +311,7 @@ void test('mounting requires assigned horse and reduces movement AP', () => {
   present(s.units[0]).horse = true;
   const n = actBattle(s, { type: 'mount', unitId: 0 });
   assert.equal(present(n.units[0]).mounted, true);
-  assert.equal(present(getReachable(n, '0').find((p) => p.x === 2 && p.y === 1)).cost, 4);
+  assert.equal(present(getReachable(n, '0').find((p) => p.x === 2 && p.y === 1)).cost, 3);
   assert.ok(actBattle(n, { type: 'stance', unitId: 0, stance: 'prone' }).lastError);
 });
 void test('artillery requires actual crew AP and breaches walls', () => {

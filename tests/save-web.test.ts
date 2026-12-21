@@ -22,7 +22,7 @@ function deployed() {
 void test('campaign and authored battle save round-trip keeps the next enemy turn deterministic', () => {
   const { campaign, battle } = deployed();
   const u = battle.units.find((u) => u.side === 'player');
-  const p = getReachable(battle, present(u)).find((p) => p.cost === 8);
+  const p = getReachable(battle, present(u)).find((p) => p.cost === 5);
   const moved = actBattle(battle, {
     type: 'move',
     unitId: present(u).id,

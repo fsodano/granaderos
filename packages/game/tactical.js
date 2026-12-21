@@ -15,6 +15,7 @@ import { Firearm, FirearmDischarge, IgnitionPolicy } from './domain/combat/firea
 import { FirearmAccuracy } from './domain/combat/firearm-accuracy.ts';
 import { advanceMilitaryWoundClock } from './military-health.js';
 import { SectorTimeBudget } from './domain/sector-sessions/sector-time-budget.ts';
+import { fasterActionCost, fasterSeconds } from './domain/shared/movement-pace.ts';
 import { SectorOperationKind } from './domain/sector-sessions/sector-operation.ts';
 import { CombatPhase, CombatOutcome } from './domain/combat/combat-session.ts';
 import {
@@ -2027,15 +2028,17 @@ function stepCost(u, t) {
             : 2
           : 1.5
         : 1);
-  return Math.max(
-    2,
-    Math.ceil(
-      base *
-        (u.mounted ? 1 - Math.min(100, u.ridingSkill || 0) * 0.005 : 1) *
-        (u.movementMode === 'run' ? 0.7 : u.movementMode === 'crouch' ? 1.25 : 1) *
-        weightPenalty(u) *
-        stealthAPMultiplier(u) *
-        (rough && hasTrait(u, 'guerrilla_tactician') ? 0.75 : 1),
+  return fasterActionCost(
+    Math.max(
+      2,
+      Math.ceil(
+        base *
+          (u.mounted ? 1 - Math.min(100, u.ridingSkill || 0) * 0.005 : 1) *
+          (u.movementMode === 'run' ? 0.7 : u.movementMode === 'crouch' ? 1.25 : 1) *
+          weightPenalty(u) *
+          stealthAPMultiplier(u) *
+          (rough && hasTrait(u, 'guerrilla_tactician') ? 0.75 : 1),
+      ),
     ),
   );
 }
@@ -2143,7 +2146,7 @@ function climbStep(s, u, from, to) {
     (step) => sameCell(step, to) && (!to.linkId || step.linkId === to.linkId),
   );
   const up = surfaceHeight(s, to) > surfaceHeight(s, from),
-    pa = up ? 20 : 15;
+    pa = fasterActionCost(up ? 20 : 15);
   const reason = !access
     ? 'No hay un acceso entre esas alturas.'
     : u.mounted
@@ -2162,7 +2165,7 @@ function climbStep(s, u, from, to) {
     reason,
     pa: reason ? Infinity : pa,
     energy: Math.ceil((up ? 12 : 8) * weightPenalty(u)),
-    seconds: up ? 6 : 4,
+    seconds: fasterSeconds(up ? 6 : 4),
     destination: access ?? null,
   };
 }
@@ -7497,11 +7500,13 @@ function applyOrder(s, a, enemy = false, movementPath = null, maintenanceContext
       steps++;
       const seconds = vertical
         ? vertical.seconds
-        : Math.ceil(
-            (u.movementMode === 'run' ? 1 : u.movementMode === 'prone' ? 5 : 3) *
-              stealthAPMultiplier(u) *
-              factor *
-              intentFactor(movementIntent),
+        : fasterSeconds(
+            Math.ceil(
+              (u.movementMode === 'run' ? 1 : u.movementMode === 'prone' ? 5 : 3) *
+                stealthAPMultiplier(u) *
+                factor *
+                intentFactor(movementIntent),
+            ),
           );
       s.actionDurationSeconds += seconds;
       const dir = `${p.x - u.x},${p.y - u.y}`;
@@ -9721,8 +9726,11 @@ function crossBoundary(s, u, exit) {
   delete u.lastShotPosition;
   exhaust(s, u, movementStepEnergy(s, u, ground));
   if (exploring) {
-    const seconds = Math.ceil(
-      (u.movementMode === 'run' ? 1 : u.movementMode === 'prone' ? 5 : 3) * stealthAPMultiplier(u),
+    const seconds = fasterSeconds(
+      Math.ceil(
+        (u.movementMode === 'run' ? 1 : u.movementMode === 'prone' ? 5 : 3) *
+          stealthAPMultiplier(u),
+      ),
     );
     s.actionDurationSeconds = (s.actionDurationSeconds ?? 0) + seconds;
     advanceExplorationAction(s, seconds);

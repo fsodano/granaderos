@@ -60,6 +60,7 @@ names to players.
 | `SectorOperationContext` | Bind an operation and its result to the game session, sector visit, both revisions, and request identity. | Contexto de la orden |
 | `ActionPoints` | A participant budget that refuses overspending and bounds unused carry into the next turn. | Puntos de acción |
 | `ActionPointPolicy` | Derive a participant turn budget from health, energy, fatigue, environment, and protection. | Reglas de puntos de acción |
+| `MovementPace` | The shared pace for distance-based movement: 1.5 times the former speed, so a former cost keeps two thirds. It applies to a tactical step's action points, its exploration seconds, climbing and boundary crossings, and strategic travel legs; each caller rounds in its own unit. | Ritmo de movimiento |
 | `CombatTurn` | Own automatic participant order, bounded actions, and one-time budget issuance inside a combat phase. | Turno de combate |
 | `ReactionPolicy` | Select eligible reactions from actual prior observations, initiative, remaining AP, and reaction history. | Reglas de reacción |
 | `ReactionWindow` | Own the actors and automatic-action limits of an interrupt without granting new AP. | Interrupción |

@@ -40,11 +40,11 @@ void test('a travel boundary stops the clock at the same hour it did before the 
   present(campaign.sectors['buenos_aires']).owner = 'royalist';
   campaign = order(campaign, { type: 'attack', sector: 'buenos_aires', queue: true });
   campaign = order(campaign, { type: 'wait', hours: 24 });
-  assert.equal(seconds(campaign), 7200);
-  assert.equal(campaign.hour, 2);
-  assert.equal(campaign.secondOfHour, 0);
+  assert.equal(seconds(campaign), 4800);
+  assert.equal(campaign.hour, 1);
+  assert.equal(campaign.secondOfHour, 1200);
   assert.equal(present(present(campaign.squads[0]).journey).status, 'ready');
-  assert.equal(timelineSecond(campaign), 7200);
+  assert.equal(timelineSecond(campaign), 4800);
 });
 
 void test('a contract expiry stops the clock inside the hour and the campaign follows the timeline', () => {
@@ -133,11 +133,11 @@ void test('the strategic clock stops at the travel boundary it stopped at before
   campaign = order(campaign, { type: 'attack', sector: 'buenos_aires', queue: true });
   campaign = order(campaign, { type: 'advanceStrategicTime', seconds: 3600 });
   campaign = order(campaign, { type: 'advanceStrategicTime', seconds: 3600 });
-  assert.equal(campaign.hour, 2);
-  assert.equal(campaign.secondOfHour ?? 0, 0);
-  assert.equal(timelineSecond(campaign), 7200);
+  assert.equal(campaign.hour, 1);
+  assert.equal(campaign.secondOfHour ?? 0, 1200);
+  assert.equal(timelineSecond(campaign), 4800);
   assert.equal(present(present(campaign.squads[0]).journey).status, 'ready');
   const travelNotice = present(campaign.travelNotice);
-  assert.equal(travelNotice.hour, 2);
+  assert.equal(travelNotice.hour, 1);
   assert.equal(present(travelNotice.events[0]).squadId, 'squad-1');
 });

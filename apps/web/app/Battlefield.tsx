@@ -34,6 +34,7 @@ import {
   meleePointInputAction,
   meleePointTargetingMode,
   movementAction,
+  movementGroupCandidates,
   movementGroupModel,
   pickupSelection,
   pickupTargetAction,
@@ -813,6 +814,7 @@ function BattlefieldContents({
     () => movementGroup.members.map((member) => member.id),
     [movementGroup],
   );
+  const groupCandidates = useMemo(() => movementGroupCandidates(s), [s]);
   const groupPreview = useGroupMovePreview(s, !busy ? movementGroup.request : null);
   const mapItemTarget = hover
     ? (inventoryPeople.find((person) => sameCell(person, hover)) ?? hover)
@@ -1050,6 +1052,14 @@ function BattlefieldContents({
       setSelected(id);
       centerCamera();
     }
+  }
+  function addAllToGroup() {
+    if (!groupSelectionMode(s) || !groupCandidates.length) {
+      return;
+    }
+    setGroupIds((ids) => [...new Set([...ids, ...groupCandidates])]);
+    setGroupReport(null);
+    setMode('move');
   }
   function moveGroup(point: TacticalPointer, moving?: MovementMode) {
     if (
@@ -2470,12 +2480,15 @@ function BattlefieldContents({
           <JA2GroupMovePanel
             members={movementGroup.members}
             anchorId={movementGroup.anchorId}
+            available={groupSelectionMode(s)}
+            candidates={groupCandidates}
             preview={groupPreview.preview}
             previewOpen={groupPreviewOpen}
             previewWorking={groupPreview.working}
             onPreviewOpenChange={setGroupPreviewOpen}
             report={groupReport}
             busy={busy}
+            onAddAll={addAllToGroup}
             onRemove={(id) => {
               setGroupIds((ids) => ids.filter((member) => member !== id));
               setGroupReport(null);

@@ -7,8 +7,11 @@ export const ISO_HALF_HEIGHT = 14;
 export const ISO_PITCH = Math.asin(ISO_HALF_HEIGHT / ISO_HALF_WIDTH);
 export const PIXELS_PER_METRE = ELEVATION_PIXELS_PER_METRE / Math.cos(ISO_PITCH);
 export const TILE_METRES = (ISO_HALF_WIDTH * Math.SQRT2) / PIXELS_PER_METRE;
-/** Normal field zoom projects a 1.76 m body to 44, 88 or 132 CSS pixels. */
-export const CHARACTER_LOD_PIXEL_THRESHOLDS = [120, 65, 0] as const;
+/** One 1.76 m body projects to 44, 88 or 132 CSS pixels at normal field zoom.
+ * Play zoom (2x) projects 61.8 px, so the middle threshold admits LOD1 there;
+ * only the far zoom (1x, 30.9 px) keeps LOD2. The review surface at max zoom
+ * also shows LOD1, so the game matches it at play zoom. */
+export const CHARACTER_LOD_PIXEL_THRESHOLDS = [120, 55, 0] as const;
 export function characterLOD(pixelHeight: number) {
   return pixelHeight > CHARACTER_LOD_PIXEL_THRESHOLDS[0]
     ? 0

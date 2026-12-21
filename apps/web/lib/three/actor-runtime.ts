@@ -8,6 +8,8 @@ import {
 import {
   AnimationMixer,
   AnimationAction,
+  AnimationClip,
+  AdditiveAnimationBlendMode,
   Group,
   Mesh,
   Bone,
@@ -28,24 +30,49 @@ import {
   type EquipmentSpec,
 } from './actor-assets';
 import { mirroredClip, fitMirroredSockets, withMirroredProps } from './clip-mirroring';
-import { sampleAnimationTime, cueControlsAction } from './animation-clock';
+import {
+  sampleAnimationTime,
+  cueControlsAction,
+  locomotionClockSeconds,
+  type AnimationClockMotion,
+} from './animation-clock';
 import { TILE_METRES } from './projection';
+import { SmoothedYaw, shortestAngleDelta } from './angular-motion';
+import { GaitPhase, actorCrossFadeSeconds, isGait, phaseFraction } from './gait-continuity';
+import {
+  cachedMotionBridgeClip,
+  captureSkeletonPose,
+  sampleClipPose,
+  type SkeletonPose,
+} from './motion-bridge';
+import { NativeBridgeGripFit } from './bridge-grip-fit';
+import { NativeTurnPivotFit, PIVOT_END_RADIANS, PIVOT_MIN_TURN_RADIANS } from './turn-pivot-fit';
+import { fitWornPoncho } from './gaucho-poncho-fit';
 import { NativeGaitTransitionSupport } from './gait-transition-support';
 import { NativeGestureBlendSupport } from './gesture-blend-support';
 import { NativeReadyPatientContactFit as NativePatientContactFit } from './heal-patient-ready-fit';
 import { NativeProneArmBlendSupport } from './prone-arm-blend-support';
 import { NativeClimbContactFit } from './climb-contact-fit';
+import { NativeStanceSupport } from './stance-support-fit';
 import { ActorIllustration } from './actor-illustration';
 import { readableHumanClip } from './readable-human-stance';
 import { boundLocomotionClip } from './locomotion-clip';
-import { idleBreathingClip, idleBreathingTiming } from './idle-breathing';
+import { locomotionDriveClip } from './locomotion-drive';
+import { fireRecoilClip } from './fire-recoil';
+import { meleeImpactClip } from './melee-impact';
+import { idleBreathingClip, idleBreathingTiming, neutralIdlePhase } from './idle-breathing';
 import { idleArmGesturesClip } from './idle-arm-gestures';
 import { relaxedStandingIdle } from './relaxed-standing-idle';
 import type { ContactActorResolver } from './melee-contact-fit';
 import { NativeReadyMeleeContactFit as NativeMeleeContactFit } from './melee-ready-contact-fit';
 import type { ActorVisual } from './presentation';
+import type { Motion } from '../../app/useUnitMotion';
 export type { ContactActorResolver } from './melee-contact-fit';
 type HandRole = 'handRight' | 'handLeft';
+// The longest frame the animation clock advances; a stall must not jump a pose.
+const MAX_FRAME_DELTA_SECONDS = 0.1;
+// A larger position change is a reposition, not a turn: snap the yaw.
+const YAW_TELEPORT_DISTANCE_SQUARED = (TILE_METRES * 2) ** 2;
 // Authored gesture requirements are presentation metadata, not inventory moves.
 // A replacement clip can override them with freeHands, including an empty list.
 const gestureHands: Record<string, HandRole[]> = {
@@ -102,6 +129,7 @@ export class ActorRuntime {
   private patientFit: NativePatientContactFit;
   private proneArmSupport: NativeProneArmBlendSupport;
   private climbFit: NativeClimbContactFit | undefined;
+  private stanceSupport: NativeStanceSupport;
   private meleeFit: NativeMeleeContactFit;
   private clothMeshes: {
     mesh: Mesh;
@@ -134,6 +162,19 @@ export class ActorRuntime {
   private mixer: AnimationMixer;
   private action: AnimationAction | null = null;
   private actionKey = '';
+  private yaw = new SmoothedYaw();
+  private gaitPhase = new GaitPhase();
+  // A staggered bridge replaces the uniform whole-body crossfade.
+  private pendingBridge:
+    | {
+        outgoing: SkeletonPose;
+        fade: number;
+        grip?: { primary: HandRole; support: HandRole };
+      }
+    | undefined;
+  private bridge: { action: AnimationAction; clip: AnimationClip } | undefined;
+  private bridgeGrip: NativeBridgeGripFit;
+  private turnPivot: NativeTurnPivotFit;
   private clipSpec: ClipSpec | undefined;
   private ownedMaterials = new Set<Material>();
   private equipment = new Group();
@@ -183,6 +224,8 @@ export class ActorRuntime {
     this.root.scale.setScalar(visualScale);
     this.root.add(this.model);
     this.root.name = visual.key;
+    this.bridgeGrip = new NativeBridgeGripFit(this.model, asset.manifest.bones);
+    this.turnPivot = new NativeTurnPivotFit(this.model, asset.manifest.bones);
     this.model.traverse((node) => {
       this.bones.set(node.name, node);
       if (isMesh(node)) {
@@ -214,6 +257,7 @@ export class ActorRuntime {
     this.patientFit = new NativePatientContactFit(this.model, this.root);
     this.proneArmSupport = new NativeProneArmBlendSupport(this.model, this.root);
     this.climbFit = new NativeClimbContactFit(this.model, this.root);
+    this.stanceSupport = new NativeStanceSupport(this.model, asset.manifest.bones);
     const walkingClip = asset.animation.animations.find((clip) => clip.name === 'stand.walk.blade'),
       walkingSpec = asset.clips.find((clip) => clip.name === 'stand.walk.blade'),
       walkingSpeed = walkingSpec?.nativeStrideSpeed ?? walkingSpec?.locomotionSpeed;
@@ -237,6 +281,10 @@ export class ActorRuntime {
           meshes.push(node);
         }
       });
+      // A worn poncho is a separate garment mesh: drape it over this body's
+      // coat exactly like the native gaucho panel. Run before the meshes are
+      // re-parented into the body, while the garment root still owns them.
+      fitWornPoncho(this.model, clothing);
       for (const mesh of meshes) {
         if (isSkinnedMesh(mesh)) {
           const bones = mesh.skeleton.bones.map((bone) => {
@@ -593,8 +641,17 @@ export class ActorRuntime {
       visual = this.restVisual(visual);
     }
     this.visual = visual;
+    this.gaitPhase.seed(visual.key);
+    const [positionX, positionY, positionZ] = visual.position,
+      moved =
+        (this.root.position.x - positionX) ** 2 +
+        (this.root.position.y - positionY) ** 2 +
+        (this.root.position.z - positionZ) ** 2;
+    if (!this.yaw.initialized || moved > YAW_TELEPORT_DISTANCE_SQUARED) {
+      this.yaw.reset(visual.yaw);
+    }
     this.root.position.fromArray(visual.position);
-    this.root.rotation.y = visual.yaw;
+    this.root.rotation.y = this.yaw.value;
     this.palette(visual);
     this.dress(visual);
     this.equip(visual);
@@ -702,13 +759,6 @@ export class ActorRuntime {
           : {}),
       },
     );
-    const breathing = idleBreathingClip(
-        posed,
-        this.asset.body.scene,
-        this.asset.manifest.bones,
-        semantic,
-      ),
-      idleTiming = breathing !== posed ? idleBreathingTiming(visual.key) : undefined;
     // A long gun or lance uses the supporting hand even without a second
     // inventory record. Every other held item reserves its actual hand.
     const twoHandedIdle = visual.equipment === 'long-gun' || semantic === 'stand.idle.lance';
@@ -716,6 +766,23 @@ export class ActorRuntime {
       handLeft: !twoHandedIdle && !visual.items.some((item) => item.socket === 'handLeft'),
       handRight: !twoHandedIdle && !visual.items.some((item) => item.socket === 'handRight'),
     };
+    const driven = locomotionDriveClip(
+      posed,
+      this.asset.body.scene,
+      this.asset.manifest.bones,
+      semantic,
+      {
+        speed: ((visual.motion?.speed ?? 0) * TILE_METRES) / this.visualScale,
+        freeHands,
+      },
+    );
+    const breathing = idleBreathingClip(
+        driven,
+        this.asset.body.scene,
+        this.asset.manifest.bones,
+        semantic,
+      ),
+      idleTiming = breathing !== driven ? idleBreathingTiming(visual.key) : undefined;
     // Keep the accepted breathing clock; the gesture only replaces free-arm
     // rotations within that same cycle and never admits a combat guard.
     const gesturing =
@@ -727,13 +794,27 @@ export class ActorRuntime {
             freeHands,
           )
         : breathing;
-    const clip = mirror
-      ? mirroredClip(
-          gesturing,
-          this.asset.body.scene,
-          required(this.asset.manifest.animationMirroring),
-        )
-      : gesturing;
+    const clip = fireRecoilClip(
+      meleeImpactClip(
+        mirror
+          ? mirroredClip(
+              gesturing,
+              this.asset.body.scene,
+              required(this.asset.manifest.animationMirroring),
+            )
+          : gesturing,
+        this.asset.body.scene,
+        this.asset.manifest.bones,
+        semantic,
+        sourceSpec.markers,
+      ),
+      this.asset.body.scene,
+      this.asset.manifest.bones,
+      semantic,
+      sourceSpec.markers,
+      visual.equipment === 'long-gun',
+      hand,
+    );
     const clipSpec = mirror
       ? withMirroredProps(sourceSpec, this.asset.body.scene)
       : idleTiming
@@ -741,6 +822,31 @@ export class ActorRuntime {
         : sourceSpec;
     const key = `${semantic}:${hand}:${visual.cue?.id ?? ''}:${clip.uuid}`;
     if (key !== this.actionKey) {
+      // A new action owns the body; no earlier bridge may keep steering it.
+      this.releaseBridge();
+      this.pendingBridge = undefined;
+      const previous = this.action,
+        previousSpec = this.clipSpec,
+        previousPhase = previous
+          ? phaseFraction(previous.time, previous.getClip().duration)
+          : undefined,
+        gaitContinuation = previousPhase !== undefined && isGait(previousSpec) && isGait(clipSpec),
+        fade = actorCrossFadeSeconds(previousSpec, clipSpec),
+        // The live pose, including procedural layers, is the exact start of
+        // the bridge. A fire shot keeps its existing immediate stop.
+        outgoingPose =
+          previous && !(visual.action === 'fire' && visual.cue?.shotHand)
+            ? captureSkeletonPose(this.model)
+            : undefined;
+      if (gaitContinuation && previousPhase !== undefined) {
+        const raw = locomotionClockSeconds(
+          { ...clipSpec, duration: clip.duration },
+          this.motionInClipSpace(visual.motion),
+        );
+        if (raw !== undefined) {
+          this.gaitPhase.continueFrom(previousPhase, raw, clip.duration);
+        }
+      }
       this.gaitSupport.begin(this.clipSpec, clipSpec, this.mixer.time, clip);
       this.gestureSupport.begin(
         this.clipSpec,
@@ -752,11 +858,10 @@ export class ActorRuntime {
       );
       this.proneArmSupport.begin(this.clipSpec, clipSpec, this.mixer.time);
       // Changing which hand is free must not restart the breathing cycle.
-      const previous = this.action,
-        continuedIdlePhase =
-          idleTiming && this.actionKey.startsWith(`${semantic}:`) && previous
-            ? previous.time / previous.getClip().duration
-            : undefined;
+      const continuedIdlePhase =
+        idleTiming && this.actionKey.startsWith(`${semantic}:`) && previous
+          ? previous.time / previous.getClip().duration
+          : undefined;
       this.action = this.mixer.clipAction(clip);
       this.action.reset();
       this.action.enabled = true;
@@ -764,13 +869,36 @@ export class ActorRuntime {
       this.action.setLoop(clipSpec.loop ? LoopRepeat : LoopOnce, clipSpec.loop ? Infinity : 1);
       this.action.play();
       if (idleTiming) {
-        this.action.time = (continuedIdlePhase ?? idleTiming.phase) * clip.duration;
+        // A stopped gait enters the breath cycle at its neutral trough; other
+        // entries keep the actor's seeded phase or continue an idle cycle.
+        const entryPhase =
+          continuedIdlePhase ?? (isGait(previousSpec) ? neutralIdlePhase : idleTiming.phase);
+        this.action.time = entryPhase * clip.duration;
+      } else if (gaitContinuation && previousPhase !== undefined) {
+        // The next distance sample continues this phase; start the blend there.
+        this.action.time = previousPhase * clip.duration;
       }
       if (previous && previous !== this.action) {
         if (visual.action === 'fire' && visual.cue?.shotHand) {
           previous.stop();
         } else {
-          this.action.crossFadeFrom(previous, 0.12, false);
+          // The incoming action runs at full weight; the additive bridge
+          // reproduces the outgoing pose and overlaps each bone group away.
+          if (outgoingPose) {
+            this.pendingBridge = {
+              outgoing: outgoingPose,
+              fade,
+              ...(visual.equipment === 'long-gun'
+                ? {
+                    grip: {
+                      primary: hand,
+                      support: hand === 'handRight' ? 'handLeft' : 'handRight',
+                    },
+                  }
+                : {}),
+            };
+          }
+          previous.stop();
         }
       }
       this.actionKey = key;
@@ -971,6 +1099,61 @@ export class ActorRuntime {
       this.model.position.divideScalar(totalWeight);
     }
   }
+  /** Presentation motion converted from tiles to the clip's metre space.
+   * Total path length, not net displacement, keeps the gait phase through turns. */
+  private motionInClipSpace(motion: Motion | undefined): AnimationClockMotion | undefined {
+    if (!motion) {
+      return undefined;
+    }
+    const yaw = this.visual.yaw,
+      projected = (x = 0, y = 0) => x * Math.sin(yaw) + y * Math.cos(yaw),
+      strafe = this.visual.action === 'strafeLeft' || this.visual.action === 'strafeRight',
+      direction = strafe ? 1 : projected(motion.travelX, motion.travelY) < 0 ? -1 : 1,
+      elapsedDistance =
+        motion.elapsedDistance === undefined ? undefined : motion.elapsedDistance * TILE_METRES,
+      speed = (motion.speed ?? 0) * TILE_METRES;
+    return {
+      ...motion,
+      ...(elapsedDistance === undefined
+        ? {}
+        : {
+            elapsedDistance: elapsedDistance / this.visualScale,
+            signedDistance: (elapsedDistance * direction) / this.visualScale,
+          }),
+      speed: speed / this.visualScale,
+      signedForwardSpeed: (direction * speed) / this.visualScale,
+    };
+  }
+  /** Turn the pending transition into one additive bridge action. The incoming
+   * action keeps running underneath, so its clock never pauses or jumps. */
+  private materializeBridge() {
+    const pending = this.pendingBridge,
+      action = this.action;
+    if (!pending || !action) {
+      return;
+    }
+    this.pendingBridge = undefined;
+    const incoming = sampleClipPose(this.asset.body.scene, action.getClip(), action.time),
+      clip = cachedMotionBridgeClip(pending.outgoing, incoming, pending.fade),
+      bridge = this.mixer.clipAction(clip);
+    bridge.blendMode = AdditiveAnimationBlendMode;
+    bridge.setLoop(LoopOnce, 1);
+    bridge.clampWhenFinished = true;
+    bridge.play();
+    this.bridge = { action: bridge, clip };
+    if (pending.grip) {
+      this.bridgeGrip.begin(pending.grip.primary, pending.grip.support);
+    }
+  }
+  private releaseBridge() {
+    if (!this.bridge) {
+      return;
+    }
+    this.bridge.action.stop();
+    this.mixer.uncacheAction(this.bridge.clip, this.model);
+    this.bridgeGrip.end();
+    this.bridge = undefined;
+  }
   tick(delta: number, now: number, reducedMotion = false, ambientPaused = false) {
     if (!this.action || !this.clipSpec) {
       return;
@@ -980,52 +1163,33 @@ export class ActorRuntime {
     this.gestureSupport.restore();
     this.gaitSupport.restore();
     this.meleeFit.restore();
-    this.root.rotation.y = this.visual.yaw;
+    this.stanceSupport.restore();
+    this.bridgeGrip.restore();
+    this.turnPivot.restore();
+    const frameDelta = Math.min(delta, MAX_FRAME_DELTA_SECONDS),
+      visual = this.visual,
+      // A stationary actor turning in place may pivot; locomotion keeps its
+      // own footwork and keeps the existing large-turn snap.
+      stationaryTurn =
+        !visual.motion?.moving &&
+        !visual.mounted &&
+        visual.posture === 'standing' &&
+        !visual.cue &&
+        (visual.action === 'idle' || visual.action === 'aim');
+    this.root.rotation.y = this.yaw.approach(visual.yaw, frameDelta, !stationaryTurn);
     this.climbFit?.restore();
-    const visual = this.visual,
-      clip = this.action.getClip(),
+    const clip = this.action.getClip(),
       motion = visual.motion,
-      idlePaused = ambientPaused && visual.action === 'idle';
-    const projected = (x = 0, y = 0) => x * Math.sin(visual.yaw) + y * Math.cos(visual.yaw);
-    const strafe = visual.action === 'strafeLeft' || visual.action === 'strafeRight';
-    const direction = strafe ? 1 : projected(motion?.travelX, motion?.travelY) < 0 ? -1 : 1;
+      idlePaused = ambientPaused && visual.action === 'idle',
+      clipMotion = this.motionInClipSpace(motion);
     // Total path length keeps gait phase through turns. Net displacement loses
     // distance on curved paths; projecting it onto a new facing loses more.
-    const inputMotion = motion
-      ? {
-          ...motion,
-          ...(motion.elapsedDistance === undefined
-            ? {}
-            : {
-                elapsedDistance: motion.elapsedDistance * TILE_METRES,
-                signedDistance: motion.elapsedDistance * TILE_METRES * direction,
-              }),
-          speed: (motion.speed ?? 0) * TILE_METRES,
-          signedForwardSpeed: direction * (motion.speed ?? 0) * TILE_METRES,
-        }
-      : undefined;
-    const clipMotion = inputMotion
-      ? {
-          ...inputMotion,
-          ...(inputMotion.elapsedDistance === undefined
-            ? {}
-            : {
-                elapsedDistance: inputMotion.elapsedDistance / this.visualScale,
-              }),
-          ...(inputMotion.signedDistance === undefined
-            ? {}
-            : {
-                signedDistance: inputMotion.signedDistance / this.visualScale,
-              }),
-          speed: inputMotion.speed / this.visualScale,
-          signedForwardSpeed: inputMotion.signedForwardSpeed / this.visualScale,
-        }
-      : undefined;
     const timing = sampleAnimationTime({
       clip: { ...this.clipSpec, duration: clip.duration },
       action: visual.action,
       ...(visual.cue ? { cue: visual.cue } : {}),
       ...(clipMotion ? { motion: clipMotion } : {}),
+      phaseOffsetSeconds: this.gaitPhase.offsetSeconds(clip.duration),
       now,
       reducedMotion,
     });
@@ -1063,7 +1227,11 @@ export class ActorRuntime {
         );
       this.action.time = clip.duration * (down ? 1 - fraction : fraction);
     }
-    this.mixer.update(Math.min(delta, 0.1));
+    this.materializeBridge();
+    this.mixer.update(Math.min(delta, MAX_FRAME_DELTA_SECONDS));
+    if (this.bridge && this.bridge.action.time >= this.bridge.clip.duration - 1e-6) {
+      this.releaseBridge();
+    }
     if (motion?.moving && motion.climbGeometry && this.clipSpec.climbSupport) {
       this.climbFit?.apply(
         motion.climbGeometry,
@@ -1075,9 +1243,25 @@ export class ActorRuntime {
         this.action.getEffectiveWeight(),
       );
     }
-    this.gaitSupport.apply(this.mixer.time, this.action.time, inputMotion?.speed ?? 0);
+    this.gaitSupport.apply(this.mixer.time, this.action.time, (motion?.speed ?? 0) * TILE_METRES);
     this.gestureSupport.apply(this.mixer.time, this.action.time, this.action.timeScale);
-    this.poseCloth(Math.min(delta, 0.1));
+    this.bridgeGrip.apply();
+    const remainingYaw = shortestAngleDelta(this.yaw.value, visual.yaw);
+    if (stationaryTurn && !this.bridge) {
+      if (this.turnPivot.pivoting) {
+        if (Math.abs(remainingYaw) <= PIVOT_END_RADIANS) {
+          this.turnPivot.end();
+        } else {
+          this.turnPivot.apply(remainingYaw);
+        }
+      } else if (Math.abs(remainingYaw) >= PIVOT_MIN_TURN_RADIANS) {
+        this.turnPivot.begin(remainingYaw);
+        this.turnPivot.apply(remainingYaw);
+      }
+    } else {
+      this.turnPivot.end();
+    }
+    this.poseCloth(Math.min(delta, MAX_FRAME_DELTA_SECONDS));
     this.proneArmSupport.apply(this.mixer.time);
     this.patientFit.apply(
       visual.posture === 'prone' ? visual.cue : undefined,
@@ -1106,6 +1290,13 @@ export class ActorRuntime {
       meleeWeapon,
       this.action.time,
       this.contactActor,
+    );
+    this.stanceSupport.apply(
+      this.clipSpec,
+      attached.find(
+        (item) => required(this.equipmentMetadata.get(item)).hand === 'handRight' && item.visible,
+      ),
+      frameDelta,
     );
     this.placeEquipment(this.action.time);
     this.timedProps(this.action.time);
@@ -1136,7 +1327,7 @@ export class ActorRuntime {
           this.horseAction.time = horseTime.time;
         }
       }
-      this.horseMixer.update(Math.min(delta, 0.1));
+      this.horseMixer.update(Math.min(delta, MAX_FRAME_DELTA_SECONDS));
       const saddleSpec = this.asset.manifest.horse?.saddle;
       const socket = saddleSpec && this.horse.getObjectByName(saddleSpec.node);
       // Read the animated saddle in actor-local space, after the horse mixer.
@@ -1250,11 +1441,16 @@ export class ActorRuntime {
     return node?.getWorldPosition(new Vector3()) ?? null;
   }
   dispose() {
+    this.releaseBridge();
+    this.pendingBridge = undefined;
+    this.bridgeGrip.dispose();
+    this.turnPivot.dispose();
     this.patientFit.dispose();
     this.proneArmSupport.dispose();
     this.gestureSupport.dispose();
     this.gaitSupport.dispose();
     this.meleeFit.dispose();
+    this.stanceSupport.dispose();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.model);
     this.horseMixer?.stopAllAction();

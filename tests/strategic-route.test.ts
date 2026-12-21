@@ -20,7 +20,7 @@ void test('map preview is read-only, queues the real multi-sector route and wait
   const original = structuredClone(s);
   const preview = previewStrategicRoute(s, s.activeSquadId, 'ensenada');
   assert.equal(preview.valid, true);
-  assert.equal(preview.hours, 5);
+  assert.ok(Math.abs(preview.hours - 5 / 1.5) < 1e-9);
   assert.deepEqual(preview.path, ['retiro', 'cell-27-29', 'cell-27-30', 'ensenada']);
   assert.deepEqual(s, original);
   // Sector snapshots can be large; preview must never traverse or copy them.
@@ -42,7 +42,8 @@ void test('map preview is read-only, queues the real multi-sector route and wait
   assert.equal(s.location, 'retiro');
   assert.equal(present(present(s.squads[0]).journey).elapsedSecond, 1800);
   s = order(s, { type: 'advanceStrategicTime', seconds: 1800 });
-  assert.equal(s.hour, 1);
+  assert.equal(s.hour, 0);
+  assert.equal(s.secondOfHour, 2400);
   assert.equal(s.location, 'cell-27-29');
   assert.equal(present(present(s.squads[0]).journey).elapsed, 0);
 });
@@ -120,12 +121,12 @@ void test('an adjacent enemy destination previews an assault and arrives at the 
   const p = previewStrategicRoute(s, s.activeSquadId, 'buenos_aires');
   assert.equal(p.valid, true);
   assert.equal(present(p.action).type, 'attack');
-  assert.equal(p.hours, 2);
+  assert.equal(p.hours, 2 / 1.5);
   s = order(s, present(p.action));
   assert.equal(s.sectorEntryRequest, null);
   assert.equal(s.location, 'retiro');
   s = order(s, { type: 'wait', hours: 12 });
-  assert.equal(s.hour, 2);
+  assert.equal(s.hour, 1);
   assert.equal(present(present(s.squads[0]).journey).status, 'ready');
   assert.equal(s.location, 'retiro');
   assert.equal(s.sectorEntryRequest, null);
@@ -134,7 +135,7 @@ void test('transport preview uses the selected transport duration and rejects un
   const s = initialCampaign();
   assert.equal(previewStrategicRoute(s, s.activeSquadId, 'buenos_aires', 'posta').valid, false);
   s.routes['posta'] = true;
-  assert.equal(previewStrategicRoute(s, s.activeSquadId, 'ensenada', 'posta').hours, 6);
+  assert.equal(previewStrategicRoute(s, s.activeSquadId, 'ensenada', 'posta').hours, 6 / 1.5);
 });
 
 for (const mode of ['march', 'posta', 'carts'] as const) {
@@ -250,7 +251,8 @@ void test('the map still prepares a counterattack against a stationed force in a
   );
   assert.deepEqual(attack.log.slice(0, attack.log.length - notices.length), [
     {
-      hour: 3,
+      hour: 2,
+      secondOfHour: 1200,
       text: 'El destacamento se despliega para Buenos Aires · Plaza Mayor. Mando enemigo: Jacinto de Romarate.',
     },
   ]);

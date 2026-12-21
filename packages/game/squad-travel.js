@@ -18,6 +18,7 @@ import { FightOnArrivalUseCase } from './application/journeys/fight-on-arrival/f
 import { WithdrawOnArrivalUseCase } from './application/journeys/withdraw-on-arrival/withdraw-on-arrival.use-case.ts';
 import { RedirectJourneyUseCase } from './application/journeys/redirect-journey/redirect-journey.use-case.ts';
 import { TRAVEL_BALANCE } from './travel-balance.js';
+import { atMovementPace } from './domain/shared/movement-pace.ts';
 import { entryFromSector } from './tactical-exits.js';
 import { campaignSectors } from './campaign-definition.js';
 import { scenarioFor } from './campaign-scenario.js';
@@ -48,6 +49,7 @@ const need = (ok, message) => {
 };
 const modes = ['march', 'horse', 'posta', 'flotilla', 'carts'];
 const progressSeconds = (j) => j.elapsed * 3600 + (j.elapsedSecond ?? 0);
+const legSeconds = (j) => Math.round(j.legHours * SecondsPerTravelHour);
 const campaignSeconds = (s) => s.hour * 3600 + (s.secondOfHour ?? 0);
 const journeyMapper = new JourneySnapshotMapper();
 const restoreJourney = (campaign, squad) => journeyMapper.restore(squad, campaignSeconds(campaign));
@@ -126,7 +128,7 @@ function planJourneyRedirection(campaign, journey, destination, waypoints) {
       (['march', 'horse'].includes(mode) || route.every((id) => sector(id, campaign))) &&
       (mode !== 'flotilla' || route.every((id) => flotillaSectorAllowed(campaign, id))),
     legDurationSeconds: (origin, target, mode) =>
-      travelLegHours(origin, target, mode, campaign) * SecondsPerTravelHour,
+      Math.round(travelLegHours(origin, target, mode, campaign) * SecondsPerTravelHour),
   });
   return planner.planRedirection(journey, destination, waypoints);
 }
@@ -167,8 +169,10 @@ export function redirectJourney(campaign, request) {
     const remainingRoute = journey.backwards ? snapshot.returnRoute : snapshot.route.slice(1);
     const nextLegSeconds =
       remainingRoute?.length > 1
-        ? travelLegHours(remainingRoute[0], remainingRoute[1], snapshot.mode, campaign) *
-          SecondsPerTravelHour
+        ? Math.round(
+            travelLegHours(remainingRoute[0], remainingRoute[1], snapshot.mode, campaign) *
+              SecondsPerTravelHour,
+          )
         : undefined;
     const arrival = journey.finishLeg(nextLegSeconds);
     if (arrival.from !== arrival.to) {
@@ -202,7 +206,7 @@ export function nextSquadTravelBoundarySeconds(s) {
     .map(({ journey: j }) =>
       Math.min(
         3600 - (j.pendingSeconds ?? 0),
-        j.returning ? progressSeconds(j) : j.legHours * 3600 - progressSeconds(j),
+        j.returning ? progressSeconds(j) : legSeconds(j) - progressSeconds(j),
       ),
     )
     .filter((seconds) => seconds > 0);
@@ -242,27 +246,43 @@ export const travelLegHours = (from, to, mode = 'march', context = null) => {
       (link) => (link.from === from && link.to === to) || (link.from === to && link.to === from),
     );
     if (link) {
-      return (link.path.length - 1) * TRAVEL_BALANCE.cityCellHours;
+      return atMovementPace((link.path.length - 1) * TRAVEL_BALANCE.cityCellHours);
     }
   }
-  return Math.ceil(
-    {
-      march: TRAVEL_BALANCE.roadWalkHours,
-      horse: TRAVEL_BALANCE.horseHours,
-      posta: 4,
-      flotilla: 5,
-      carts: 18,
-    }[mode] *
-      ([from, to].some((id) => sector(id, context)?.biome === 'mountain')
-        ? TRAVEL_BALANCE.mountainFactor
-        : 1),
+  return atMovementPace(
+    Math.ceil(
+      {
+        march: TRAVEL_BALANCE.roadWalkHours,
+        horse: TRAVEL_BALANCE.horseHours,
+        posta: 4,
+        flotilla: 5,
+        carts: 18,
+      }[mode] *
+        ([from, to].some((id) => sector(id, context)?.biome === 'mountain')
+          ? TRAVEL_BALANCE.mountainFactor
+          : 1),
+    ),
   );
 };
-export function supportedTravelLegHours(from, to, mode = 'march', context = null) {
+export function supportedTravelLegSeconds(from, to, mode = 'march', context = null) {
   const hours = new Set([travelLegHours(from, to, mode, context)]);
   if (adjacentCells(from, to, context)) {
     hours.add(legacyCellStepHours(to, mode, context));
     hours.add(previousCellStepHours(to, mode, context));
+  }
+  if (sameCityCells(from, to, context)) {
+    // City journeys written before the shared pace kept these authored hours.
+    if (adjacentCells(from, to, context)) {
+      hours.add(TRAVEL_BALANCE.cityCellHours);
+    }
+    const link = roadLinks(context).find(
+      (candidate) =>
+        (candidate.from === from && candidate.to === to) ||
+        (candidate.from === to && candidate.to === from),
+    );
+    if (link) {
+      hours.add((link.path.length - 1) * TRAVEL_BALANCE.cityCellHours);
+    }
   }
   if (!sector(from, context) && adjacentCells(from, to, context)) {
     if (mode === 'march') {
@@ -276,7 +296,7 @@ export function supportedTravelLegHours(from, to, mode = 'march', context = null
       ),
     );
   }
-  return [...hours];
+  return new Set([...hours].map((value) => Math.round(value * SecondsPerTravelHour)));
 }
 /** @param {import('./public/campaign-types.ts').CampaignSnapshot} s
  * @param {import("./public/campaign-types.ts").CampaignSquad} q
@@ -414,7 +434,9 @@ export function queueSquadTravel(
     mode,
     purpose: intent === 'attack' ? JourneyPurpose.HostileApproach : JourneyPurpose.Travel,
     startedAtSeconds: campaignSeconds(s),
-    legDurationSeconds: travelLegHours(path[0], path[1], mode, s) * SecondsPerTravelHour,
+    legDurationSeconds: Math.round(
+      travelLegHours(path[0], path[1], mode, s) * SecondsPerTravelHour,
+    ),
   });
   retainJourney(q, journey);
   const reason = legIssue(s, q);
@@ -620,8 +642,10 @@ export function advanceSquadTravel(
     const remainingRoute = journey.backwards ? current.returnRoute : current.route.slice(1);
     const nextLegSeconds =
       remainingRoute?.length > 1
-        ? travelLegHours(remainingRoute[0], remainingRoute[1], current.mode, campaign) *
-          SecondsPerTravelHour
+        ? Math.round(
+            travelLegHours(remainingRoute[0], remainingRoute[1], current.mode, campaign) *
+              SecondsPerTravelHour,
+          )
         : undefined;
     const arrival = journey.finishLeg(nextLegSeconds);
     if (arrival.to !== arrival.from) {
@@ -731,8 +755,11 @@ export function validateSquadTravel(s) {
               sector(j.path[i - 1], s)?.neighbors.includes(id) ||
               adjacentCells(j.path[i - 1], id, s)),
         ) &&
-        integer(j.legHours, 1, 96) &&
-        integer(j.elapsed, 0, j.returning || j.status === 'ready' ? j.legHours : j.legHours - 1),
+        Number.isFinite(j.legHours) &&
+        j.legHours > 0 &&
+        j.legHours <= 96 &&
+        integer(j.elapsed, 0, 96) &&
+        (j.returning || j.status === 'ready' ? j.elapsed <= j.legHours : j.elapsed < j.legHours),
       'La ruta guardada es inválida.',
     );
     need(
@@ -743,7 +770,7 @@ export function validateSquadTravel(s) {
     );
     const covered = progressSeconds(j);
     need(
-      covered <= j.legHours * 3600 &&
+      covered <= legSeconds(j) &&
         covered <= campaignSeconds(s) - (j.startedAt * 3600 + (j.startedSecond ?? 0)) &&
         (j.id !== undefined || j.returning || (j.pendingSeconds ?? 0) === (j.elapsedSecond ?? 0)),
       'El tiempo recorrido de la ruta guardada es inválido.',
@@ -753,7 +780,7 @@ export function validateSquadTravel(s) {
       'La ruta guardada usa transporte no disponible en celdas rurales.',
     );
     need(
-      supportedTravelLegHours(j.path[0], j.path[1], j.mode, s).includes(j.legHours),
+      supportedTravelLegSeconds(j.path[0], j.path[1], j.mode, s).has(legSeconds(j)),
       'La duración de la etapa guardada es inválida.',
     );
     need(
@@ -761,7 +788,7 @@ export function validateSquadTravel(s) {
         (j.intent !== 'attack' || j.path.length === 2) &&
         (j.status !== 'ready' ||
           (j.intent === 'attack' &&
-            covered === j.legHours * 3600 &&
+            covered === legSeconds(j) &&
             !j.returning &&
             j.reason === 'assault')),
       'La preparación de ataque guardada es inválida.',

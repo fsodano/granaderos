@@ -100,6 +100,11 @@ export function validateSectorOperationSnapshot(snapshot) {
       continuation.startSeconds <= (snapshot.elapsedSeconds ?? 0),
     'formation progress',
   );
+  requireValid(
+    (continuation.logStart === undefined || nonnegativeInteger(continuation.logStart)) &&
+      (continuation.journalStart === undefined || nonnegativeInteger(continuation.journalStart)),
+    'formation journal boundary',
+  );
   const orderedIds = [
     String(request.anchorId),
     ...ids.filter((id) => id !== String(request.anchorId)),

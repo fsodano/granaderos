@@ -1,4 +1,5 @@
 import { required } from './required';
+import { actorMotionHash, actorPhaseFraction } from './actor-motion-variation';
 import { Bone } from 'three';
 import {
   AnimationClip,
@@ -11,7 +12,9 @@ import {
   VectorKeyframeTrack,
 } from 'three';
 const cache = new WeakMap<Object3D, WeakMap<AnimationClip, AnimationClip>>();
-const breathsPerCycle = 3;
+const breathsPerCycle = 3,
+  breathSecondsMin = 3.6,
+  breathSecondsRange = 0.8;
 const world = (node: Object3D) => node.getWorldPosition(new Vector3());
 const orientation = (node: Object3D) => node.getWorldQuaternion(new Quaternion());
 function skeletonCopy(node: Object3D): Object3D {
@@ -73,17 +76,58 @@ function keepContact(arm: Limb, target: Vector3, pole: Vector3, rotation: Quater
 }
 /** A repeatable visual seed, unrelated to gameplay RNG or asset identity. */
 export function idleBreathingTiming(key: string) {
-  let hash = 2166136261;
-  for (let i = 0; i < key.length; i++) {
-    hash = Math.imul(hash ^ key.charCodeAt(i), 16777619);
-  }
-  hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d);
-  hash = Math.imul(hash ^ (hash >>> 15), 0x846ca68b);
-  hash = (hash ^ (hash >>> 16)) >>> 0;
+  const hash = actorMotionHash(key);
   return {
-    phase: hash / 4294967296,
-    period: breathsPerCycle * (3.6 + (((hash >>> 8) & 65535) / 65535) * 0.8),
+    phase: actorPhaseFraction(key),
+    period:
+      breathsPerCycle * (breathSecondsMin + (((hash >>> 8) & 65535) / 65535) * breathSecondsRange),
   };
+}
+/** Exhale trough: the authored idle base pose with no chest lift. A stop
+ * blends into the idle cycle here instead of an arbitrary breath phase. */
+export const neutralIdlePhase = 0;
+const fullTurn = Math.PI * 2;
+/** Lateral hip travel stays under this bound. The leg contact solve keeps both
+ * feet planted while the weight moves between them. */
+export const IDLE_SWAY_METRES = 0.032;
+/** The second sway component keeps the drift from matching the breath rhythm. */
+const swayHarmonic = 0.45,
+  swayNormalizer = 1 + swayHarmonic;
+/** A head glance never exceeds this added world yaw (five degrees). */
+export const IDLE_MAX_HEAD_YAW = Math.PI * (5 / 180);
+const glanceStart = 0.58,
+  glanceRise = 0.05,
+  glanceHold = 0.08,
+  glanceFall = 0.07,
+  neckGlanceShare = 0.5;
+/** Slow lateral weight transfer over one idle cycle: a fundamental plus a
+ * faster harmonic, both zero at the neutral start of the cycle. */
+export function idleSwayMetres(cycleFraction: number): number {
+  const phase = fullTurn * cycleFraction;
+  return (
+    (IDLE_SWAY_METRES * (Math.sin(phase) + swayHarmonic * Math.sin(2 * phase))) / swayNormalizer
+  );
+}
+function smoothPulse(fraction: number): number {
+  const local = fraction - glanceStart,
+    total = glanceRise + glanceHold + glanceFall;
+  if (local <= 0 || local >= total) {
+    return 0;
+  }
+  if (local < glanceRise) {
+    const t = local / glanceRise;
+    return t * t * (3 - 2 * t);
+  }
+  if (local < glanceRise + glanceHold) {
+    return 1;
+  }
+  const t = (local - glanceRise - glanceHold) / glanceFall;
+  return 1 - t * t * (3 - 2 * t);
+}
+/** One restrained glance per idle cycle: rise, brief hold, return to neutral.
+ * Composed after the steady-gaze correction so it reads as a look, not a nod. */
+export function idleGlanceRadians(cycleFraction: number): number {
+  return IDLE_MAX_HEAD_YAW * smoothPulse(cycleFraction);
 }
 /** Bake breathing into standing rest only. The existing mixer then blends the
  * same pose that contact fitting sees. Native feet, grips and source data stay
@@ -200,12 +244,14 @@ export function idleBreathingClip(
       pole: world(leg.elbow),
       rotation: orientation(leg.hand),
     }));
-    // A slow transfer of weight spans three breaths. Only the skeleton moves;
+    // A slow transfer of weight spans the whole idle cycle, with a faster
+    // harmonic so it never matches the breath rhythm. Only the skeleton moves;
     // the actor's cell, facing and planted foot contacts remain unchanged.
-    const shift = 0.038 * Math.sin((2 * Math.PI * time) / duration),
+    const cycleFraction = time / duration,
+      shift = idleSwayMetres(cycleFraction),
       offset = new Vector3(shift, 0, 0),
       hipPoint = world(hips).add(offset);
-    let drop = (0.002 * Math.abs(shift)) / 0.038;
+    let drop = (0.002 * Math.abs(shift)) / IDLE_SWAY_METRES;
     for (const { leg, target } of feet) {
       const start = world(leg.upper).add(offset),
         reach =
@@ -261,6 +307,22 @@ export function idleBreathingClip(
       .add(new Vector3(shift * 0.75, 0.006 * breath - drop, 0.003 * breath));
     turn(neck, world(head).sub(world(neck)), headTarget.sub(world(neck)));
     worldRotation(head, referenceHeadRotation.clone().slerp(nativeHeadRotation, 0.2));
+    // The glance is added last so it turns the accepted steady gaze rather than
+    // being cancelled by it. Neck and head share the yaw like a real look.
+    const glance = idleGlanceRadians(cycleFraction);
+    if (glance !== 0) {
+      const up = new Vector3(0, 1, 0);
+      worldRotation(
+        neck,
+        new Quaternion().setFromAxisAngle(up, glance * neckGlanceShare).multiply(orientation(neck)),
+      );
+      worldRotation(
+        head,
+        new Quaternion()
+          .setFromAxisAngle(up, glance * (1 - neckGlanceShare))
+          .multiply(orientation(head)),
+      );
+    }
     for (const node of modified) {
       const row = required(rotations.get(node)),
         q = node.quaternion;

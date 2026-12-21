@@ -16,6 +16,21 @@ import { clothingPaint, paintClothingShader, type ClothingPaint } from './illust
 
 type ActorPaintProfile = 'base' | 'human';
 
+/** Fraction of the key light kept when the actor stands in shadow. A shadow
+ * mask at or above this value is left untouched, so fully lit pixels are
+ * bit-identical; only the dark floor is lifted to restore shape shading. */
+export const ACTOR_SHADOW_FILL = 0.18;
+
+/** At night the terrain keeps its dark rig while actors keep this bounded
+ * share of their pigment as form-aware fill, so cloth, folds and faces stay
+ * readable. The uniform is 0 by day and 1 at night; the product is the cap. */
+export const ACTOR_NIGHT_FILL = 0.55;
+/** Share of the night fill that follows a fixed upper-left key instead of
+ * being flat ambient: form shading survives the dimmed scene light. */
+export const ACTOR_NIGHT_FILL_KEY_SHARE = 0.65;
+/** Shared by every actor material: one value update lifts all actors. */
+export const actorNightFill = { value: 0 };
+
 /** Keep the authored pigment and folds, but give native actors the restrained
  * highlights and dark contours of the retained illustrated sprite library.
  * The separate silhouette pass below supplies the visible outer ink contour. */
@@ -37,17 +52,21 @@ export function illustrateActorMaterial(
   }
   material.userData['actorIllustration'] = true;
   material.userData['actorPaintProfile'] = profile;
+  material.userData['actorNightFill'] = actorNightFill;
   material.onBeforeCompile = (shader) => {
     if (clothing) {
       paintClothingShader(shader, clothing);
     }
-    shader.fragmentShader = shader.fragmentShader.replace(
-      '#include <shadowmap_pars_fragment>',
-      '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>',
-    );
-    shader.fragmentShader = shader.fragmentShader.replace(
-      'vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;',
-      `// Broad painted light regions keep the scene's light colours and shadows.
+    shader.uniforms['actorNightFill'] = actorNightFill;
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform float actorNightFill;')
+      .replace(
+        '#include <shadowmap_pars_fragment>',
+        '#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>',
+      )
+      .replace(
+        'vec3 outgoingLight = totalDiffuse + totalSpecular + totalEmissiveRadiance;',
+        `// Broad painted light regions keep the scene's light colours and shadows.
       // The source textures and vertex colours supply the small cloth details.
       vec3 actorPaintLight = ambientLightColor * RECIPROCAL_PI;
       #if NUM_HEMI_LIGHTS > 0
@@ -56,7 +75,7 @@ export function illustrateActorMaterial(
         }
       #endif
       #if NUM_DIR_LIGHTS > 0
-        float actorShadow = getShadowMask();
+        float actorShadow = max( getShadowMask(), ${ACTOR_SHADOW_FILL} );
         for ( int i = 0; i < NUM_DIR_LIGHTS; i ++ ) {
           float actorKey = dot( nonPerturbedNormal, directionalLights[i].direction );
           float actorShade = mix( 0.24, 0.86, smoothstep( 0.02, 0.18, actorKey ) );
@@ -77,14 +96,19 @@ export function illustrateActorMaterial(
           : 'vec3 actorColour = diffuseColor.rgb;'
       }
       vec3 actorPigment = mix( totalDiffuse, actorColour * actorPaintLight, 0.88 );
+      // Night fill: the terrain stays dark, actors keep bounded form light.
+      // The key term is capped at one, so the added light never exceeds
+      // actorColour * actorNightFill * ACTOR_NIGHT_FILL.
+      float actorNightKey = max( dot( normal, normalize( vec3( -0.45, 0.75, 0.55 ) ) ), 0.0 );
+      actorPigment += actorColour * actorNightFill * ${ACTOR_NIGHT_FILL} * ( ${(1 - ACTOR_NIGHT_FILL_KEY_SHARE).toFixed(3)} + ${ACTOR_NIGHT_FILL_KEY_SHARE.toFixed(3)} * actorNightKey );
       // A dark inner contour reads like ink without expanding the body or
       // changing which world pixels cover it.
       float actorContour = mix( ${human ? '0.28' : '0.10'}, 1.0, smoothstep( 0.02, ${human ? '0.28' : '0.42'}, abs( dot( nonPerturbedNormal, geometryViewDir ) ) ) );
       vec3 outgoingLight = ( actorPigment + totalSpecular * 0.06 ) * actorContour + totalEmissiveRadiance;`,
-    );
+      );
   };
   material.customProgramCacheKey = () =>
-    (human ? 'actor-illustration-human-detail-v1' : 'actor-illustration-v1') +
+    (human ? 'actor-illustration-human-detail-v2' : 'actor-illustration-v2') +
     (clothing ? `:clothing-v1:${clothing.key}` : '');
 }
 

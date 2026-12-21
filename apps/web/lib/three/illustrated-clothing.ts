@@ -10,12 +10,22 @@ export type ClothingPaint = {
 
 /** These roles belong to the retained native apparel atlas. Replacement
  * models, equipped garments, skin, equipment and horse materials opt out. */
+const paintedAppearances = new Set([
+  'worker',
+  'surgeon',
+  'woman-scout',
+  'woman-shawl',
+  'gaucho',
+  'granadero',
+  'royalist',
+  'friar',
+]);
 export function clothingPaint(
   mesh: Mesh,
   material: MeshStandardMaterial,
   appearance?: string,
 ): ClothingPaint | undefined {
-  if (!['worker', 'surgeon', 'woman-scout', 'woman-shawl'].includes(appearance ?? '')) {
+  if (!paintedAppearances.has(appearance ?? '')) {
     return;
   }
   const match = /^Human_(outfit|legwear)_LOD([012])$/.exec(mesh.name);
@@ -63,7 +73,50 @@ const colours: Record<string, number[][]> = {
     [1.16, 1.18, 1.2],
     [0.94, 0.76, 0.76],
   ],
+  // Mercenary families keep their own palette: the tints stay close to one so
+  // the source cloth hue dominates and only the painted folds read.
+  'granadero:outfit': [
+    [1.02, 1.03, 1.06],
+    [1, 1, 1],
+  ],
+  'granadero:legwear': [
+    [1, 1, 1],
+    [0.96, 0.97, 1],
+  ],
+  'royalist:outfit': [
+    [1.04, 1, 1],
+    [1, 1, 1],
+  ],
+  'royalist:legwear': [
+    [1, 1, 1],
+    [1, 0.97, 0.96],
+  ],
+  'gaucho:outfit': [
+    [1.05, 1.02, 0.97],
+    [1, 1, 1],
+  ],
+  'gaucho:legwear': [
+    [1, 1, 1],
+    [0.97, 0.96, 0.94],
+  ],
+  'friar:outfit': [
+    [1, 1, 1],
+    [0.98, 0.96, 0.93],
+  ],
+  'friar:legwear': [
+    [1, 1, 1],
+    [0.96, 0.95, 0.93],
+  ],
 };
+/** Every multiplicative tint stays this close to one, so a faction's dominant
+ * hue is preserved and only the painted fold shading changes. */
+export const CLOTHING_PIGMENT_TOLERANCE = 0.25;
+export function clothingPigment(
+  appearance: string,
+  part: 'outfit' | 'legwear',
+): readonly number[][] | undefined {
+  return colours[`${appearance}:${part}`];
+}
 
 function garmentDetails(paint: ClothingPaint) {
   const key = `${paint.appearance}:${paint.part}`;
