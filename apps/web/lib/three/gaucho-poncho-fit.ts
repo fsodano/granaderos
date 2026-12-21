@@ -6,9 +6,9 @@ type Attribute = BufferAttribute | InterleavedBufferAttribute;
 const fitted = new WeakSet<BufferGeometry>();
 const nativeTriangles = [1218, 414, 154];
 /** Largest intended cloth gap between the central back panel and the coat. */
-export const PONCHO_MAX_GAP_METRES = 0.035;
+export const PONCHO_MAX_GAP_METRES = 0.02;
 /** Extra clearance toward the sides, where the swinging arms need room. */
-export const PONCHO_SIDE_GAP_METRES = 0.075;
+export const PONCHO_SIDE_GAP_METRES = 0.045;
 // The hem and the shoulder rim keep their authored silhouette; the torso
 // between them is what ballooned behind the back.
 const drapeBottom = 1.0,

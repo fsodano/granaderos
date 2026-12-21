@@ -37,7 +37,10 @@ export const KNEEL_PELVIS_FORWARD_METRES = 0.05;
 export const KNEEL_REAR_KNEE_CLEARANCE_METRES = 0.035;
 /** Rear-knee contact: the knee joint sits at the leg's radius so the knee mesh
  * touches the floor. */
-export const KNEEL_REAR_KNEE_CONTACT_METRES = 0.075;
+export const KNEEL_REAR_KNEE_CONTACT_METRES = 0.05;
+/** The rear thigh may swing out of the sagittal plane so the knee can land
+ * beside the hip line, bounded. */
+export const KNEEL_REAR_ABDUCTION_RADIANS = (25 * Math.PI) / 180;
 /** Largest pelvis correction per guard pass. */
 export const KNEEL_GUARD_STEP_METRES = 0.04;
 /** Largest pelvis motion the fit may apply in one frame. */
@@ -49,12 +52,12 @@ export const KNEEL_KNEE_POLE_OUTWARD_METRES = 0.08;
  * knee, so the ankle sits behind and just above it. */
 export const KNEEL_REAR_ANKLE_LIFT_METRES = 0.09;
 export const KNEEL_REAR_ANKLE_MAX_SHIFT_METRES = 0.45;
-export const KNEEL_REAR_FOOT_TOE_DOWN_RADIANS = 0.65;
+export const KNEEL_REAR_FOOT_TOE_DOWN_RADIANS = 0.45;
 /** The rear knee sits this far behind the hip before the pelvis is solved. */
 export const KNEEL_REAR_KNEE_BACK_METRES = 0.02;
 /** Front foot step into the kneel: the front shin can only stand vertical with
  * the foot ahead of the body. Bounded, sole kept on the floor. */
-export const KNEEL_FRONT_STEP_METRES = 0.36;
+export const KNEEL_FRONT_STEP_METRES = 0.5;
 /** Toe-down roll that flattens the front boot, bounded so the sole never sinks. */
 export const KNEEL_FRONT_FLAT_RADIANS = 0.22;
 /** The rolled boot's lowest point settles back onto the floor by this much. */
@@ -186,6 +189,7 @@ export class NativeStanceSupport {
   private frontPin = new Vector3();
   private frontPinRotation = new Quaternion();
   private kneelIntensity = 0;
+  private abductionAxis = new Vector3();
   private nativeRear = new Vector3();
   private nativeRearRotation = new Quaternion();
   /** Metres the pinned front foot was out of reach on the last solve. */
@@ -548,6 +552,14 @@ export class NativeStanceSupport {
       }
       if (this.lowestKneePole(rearThigh, rearKnee, this.rearPin)) {
         scratch.pole.x += KNEEL_KNEE_POLE_OUTWARD_METRES;
+        // Abduct about the hip's forward axis: the knee leaves the sagittal
+        // plane toward its own side.
+        rearThigh.getWorldPosition(scratch.start);
+        const side = Math.sign(scratch.pole.x - scratch.start.x) || -1;
+        scratch.pole
+          .sub(scratch.start)
+          .applyAxisAngle(this.abductionAxis, side * KNEEL_REAR_ABDUCTION_RADIANS)
+          .add(scratch.start);
       } else {
         rearKnee.getWorldPosition(scratch.pole);
         scratch.pole.y -= KNEEL_REAR_POLE_DROP_METRES;
@@ -588,6 +600,10 @@ export class NativeStanceSupport {
       this.save(node);
     }
     this.adjusted = true;
+    hips.getWorldQuaternion(scratch.parent);
+    this.abductionAxis.set(0, 0, 1).applyQuaternion(scratch.parent);
+    this.abductionAxis.y = 0;
+    this.abductionAxis.normalize();
     this.gripSocket?.updateWorldMatrix(true, false);
     const weaponRoom = this.gripSocket
       ? scratch.before.copy(this.weaponLow).applyMatrix4(this.gripSocket.matrixWorld).y -
