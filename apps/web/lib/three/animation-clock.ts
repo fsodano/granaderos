@@ -38,6 +38,8 @@ export type AnimationClockInput = {
   action: string;
   cue?: AnimationClockCue;
   motion?: AnimationClockMotion;
+  /** Normalized gait offset in seconds, applied before the loop wraps. */
+  phaseOffsetSeconds?: number;
   now: number;
   reducedMotion?: boolean;
 };
@@ -153,12 +155,36 @@ export function cueControlsAction(action: string, cue?: Pick<AnimationClockCue, 
   return Boolean(cue && cue.action === action);
 }
 
+/** Distance-driven gait seconds before looping. The runtime uses the same
+ * value to keep walk/run changes phase-continuous. */
+export function locomotionClockSeconds(
+  clip: AnimationClockClip,
+  motion: AnimationClockMotion | undefined,
+): number | undefined {
+  const stride = clip.nativeStrideSpeed ?? clip.locomotionSpeed;
+  if (!motion?.moving || !stride || stride <= 0) {
+    return undefined;
+  }
+  // Accumulated distance survives the brief stationary boundary between paid
+  // tiles. It also handles different cardinal and diagonal segment speeds.
+  const sign = motion.signedForwardSpeed !== undefined && motion.signedForwardSpeed < 0 ? -1 : 1;
+  const distance =
+    motion.signedDistance ??
+    (motion.elapsedDistance !== undefined ? motion.elapsedDistance * sign : undefined);
+  return distance !== undefined
+    ? distance / stride
+    : motion.elapsedMs !== undefined
+      ? (((motion.elapsedMs / 1000) * (motion.speed ?? 0)) / stride) * sign
+      : undefined;
+}
+
 /** Inputs use seconds/metres for clips and movement, milliseconds for clocks. */
 export function sampleAnimationTime({
   clip,
   action,
   cue,
   motion,
+  phaseOffsetSeconds,
   now,
   reducedMotion = false,
 }: AnimationClockInput): AnimationClockSample {
@@ -183,30 +209,22 @@ export function sampleAnimationTime({
     };
   }
   const stride = clip.nativeStrideSpeed ?? clip.locomotionSpeed;
-  if (locomotion.has(action) && motion?.moving && stride && stride > 0) {
-    // Accumulated distance survives the brief stationary boundary between paid
-    // tiles. It also handles different cardinal and diagonal segment speeds.
-    const sign = motion.signedForwardSpeed !== undefined && motion.signedForwardSpeed < 0 ? -1 : 1;
-    const distance =
-      motion.signedDistance ??
-      (motion.elapsedDistance !== undefined ? motion.elapsedDistance * sign : undefined);
-    const seconds =
-      distance !== undefined
-        ? distance / stride
-        : motion.elapsedMs !== undefined
-          ? (((motion.elapsedMs / 1000) * (motion.speed ?? 0)) / stride) * sign
-          : undefined;
+  if (locomotion.has(action) && stride && stride > 0) {
+    const seconds = locomotionClockSeconds(clip, motion);
     if (seconds !== undefined) {
+      const offset = phaseOffsetSeconds ?? 0;
       return {
         ...result,
-        time: clip.loop ? wrap(seconds, duration) : clamp(seconds, 0, duration),
+        time: clip.loop ? wrap(seconds + offset, duration) : clamp(seconds + offset, 0, duration),
         rate: 0,
       };
     }
-    return {
-      ...result,
-      rate: (motion.signedForwardSpeed ?? motion.speed ?? 0) / stride,
-    };
+    if (motion?.moving) {
+      return {
+        ...result,
+        rate: (motion.signedForwardSpeed ?? motion.speed ?? 0) / stride,
+      };
+    }
   }
   if (controls && cue) {
     const phase = cue.phase ?? '',

@@ -18,6 +18,7 @@ import {
 } from 'three';
 import { sitePath } from '../lib/site-path.js';
 import { ActorAssetLibrary } from '../lib/three/actor-assets';
+import { actorNightFill } from '../lib/three/actor-illustration';
 import { withActorEffectAnchors } from '../lib/three/actor-effect-anchors';
 import { ActorOcclusion, markActorMaterials } from '../lib/three/actor-occlusion';
 import { ActorRuntime } from '../lib/three/actor-runtime';
@@ -228,6 +229,8 @@ export default function TacticalThreeScene(props: Props) {
         sun.intensity = night ? 0.55 : 3;
         sun.color.set(night ? '#b8ccef' : '#ffe2b9');
         scene.background = new Color(night ? '#111923' : '#454b3a');
+        // The terrain keeps its night rig; actors keep bounded form light.
+        actorNightFill.value = night ? 1 : 0;
       }
       // Keep shadow coverage around the viewed cells rather than the whole campaign map.
       const centreX =
