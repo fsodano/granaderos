@@ -9,6 +9,10 @@ const nativeTriangles = [1218, 414, 154];
 export const PONCHO_MAX_GAP_METRES = 0.02;
 /** Extra clearance toward the sides, where the swinging arms need room. */
 export const PONCHO_SIDE_GAP_METRES = 0.045;
+/** How far a back-slung item is carried outside the back socket while the worn
+ * poncho is on: the cloth stands off the coat, so the item rests on the poncho
+ * instead of crossing through it. */
+export const PONCHO_BACK_ITEM_STANDOFF_METRES = 0.06;
 // The hem and the shoulder rim keep their authored silhouette; the torso
 // between them is what ballooned behind the back.
 const drapeBottom = 1.0,

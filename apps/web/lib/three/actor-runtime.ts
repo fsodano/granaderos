@@ -47,7 +47,7 @@ import {
 } from './motion-bridge';
 import { NativeBridgeGripFit } from './bridge-grip-fit';
 import { NativeTurnPivotFit, PIVOT_END_RADIANS, PIVOT_MIN_TURN_RADIANS } from './turn-pivot-fit';
-import { fitWornPoncho } from './gaucho-poncho-fit';
+import { fitWornPoncho, PONCHO_BACK_ITEM_STANDOFF_METRES } from './gaucho-poncho-fit';
 import { NativeGaitTransitionSupport } from './gait-transition-support';
 import { NativeGestureBlendSupport } from './gesture-blend-support';
 import { NativeReadyPatientContactFit as NativePatientContactFit } from './heal-patient-ready-fit';
@@ -188,6 +188,7 @@ export class ActorRuntime {
   private visual: ActorVisual;
   private bones = new Map<string, Object3D>();
   private clothingMeshes: Mesh[] = [];
+  private wearsPoncho = false;
   private attachedEquipment: Object3D[] = [];
   private equipmentMetadata = new WeakMap<
     Object3D,
@@ -302,6 +303,7 @@ export class ActorRuntime {
         this.model.add(mesh);
       }
       this.clothingMeshes = meshes;
+      this.wearsPoncho = meshes.some((mesh) => mesh.userData['ponchoDrape'] === true);
     }
     if (asset.horse) {
       this.horse = clone(asset.horse.scene);
@@ -457,6 +459,11 @@ export class ActorRuntime {
       object.name = `${item.reference}:${item.id}`;
       object.position.fromArray(spec.position ?? [0, 0, 0]);
       this.setRotation(object, spec.rotation);
+      if (role === 'back' && this.wearsPoncho) {
+        // The worn poncho stands off the coat, so a back-slung item crosses the
+        // cloth: carry it along the socket's outward axis onto the poncho.
+        object.position.x += PONCHO_BACK_ITEM_STANDOFF_METRES;
+      }
       object.scale.setScalar(spec.scale ?? 1);
       for (const fitting of Object.values(item.fittings ?? {})) {
         const fit = this.asset.manifest.equipment.fittings?.[fitting.fittingPattern];
