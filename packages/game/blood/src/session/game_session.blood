@@ -1,0 +1,294 @@
+namespace granaderos.core.session.game_session
+
+/// The continuing game identity: one active sector visit, suspended visits,
+/// revision admission, the random source and the world timeline.
+/// Ports `packages/game/domain/session/game-session.ts`.
+@derive(Copy, Eq)
+pub enum SessionError {
+    InvalidValue
+    RevisionConflict
+    DuplicateSectorParticipation
+}
+
+@derive(Eq)
+pub struct SectorSessionRegistration {
+    pub id: str
+    pub sector_id: str
+    pub character_ids: Vec<str>
+}
+
+pub struct GameSessionSnapshot {
+    pub id: str
+    pub revision: u64
+    pub active_sector_session_id: Option<str>
+    pub suspended_sector_session_ids: Vec<str>
+    pub sector_sessions: Vec<SectorSessionRegistration>
+    pub random_source: Option<granaderos.core.shared.random_source.RandomSourceSnapshot>
+    pub world_timeline: Option<granaderos.core.world.world_timeline.WorldTimelineSnapshot>
+}
+
+pub struct GameSession {
+    priv id: str
+    priv revision: u64
+    priv active_sector_session_id: Option<str>
+    priv suspended_sector_session_ids: Vec<str>
+    priv sector_sessions: Vec<SectorSessionRegistration>
+    priv random_source: granaderos.core.shared.random_source.RandomSource
+    priv timeline: granaderos.core.world.world_timeline.WorldTimeline
+}
+
+pub fn GameSession.create(
+    id: str,
+    seed: u32,
+    second: u64,
+) -> GameSession fails {
+    SessionError,
+    granaderos.core.world.world_timeline.TimelineError,
+} {
+    GameSession.restore(GameSessionSnapshot {
+        id: id.clone()
+        revision: 0
+        active_sector_session_id: .None
+        suspended_sector_session_ids: []
+        sector_sessions: []
+        random_source: .Some(granaderos.core.shared.random_source.RandomSourceSnapshot { seed })
+        world_timeline: .Some(granaderos.core.world.world_timeline.WorldTimeline.start_at(second).snapshot())
+    })?
+}
+
+pub fn GameSession.restore(move snapshot: GameSessionSnapshot) -> GameSession fails {
+    SessionError,
+    granaderos.core.world.world_timeline.TimelineError,
+} {
+    if snapshot.id.is_empty() {
+        fail SessionError.InvalidValue
+    }
+    let random_source = granaderos.core.shared.random_source.RandomSource.restore(
+        snapshot.random_source ?? granaderos.core.shared.random_source.RandomSourceSnapshot { seed: 0 },
+    )
+    let timeline = match snapshot.world_timeline {
+        .Some(saved) => granaderos.core.world.world_timeline.WorldTimeline.restore(saved)?,
+        .None => granaderos.core.world.world_timeline.WorldTimeline.start_at(0),
+    }
+    let suspended: Vec<str> = []
+    for index in 0..snapshot.suspended_sector_session_ids.len() {
+        let id = snapshot.suspended_sector_session_ids[index]
+        if suspended.contains(id) {
+            fail SessionError.InvalidValue
+        }
+        suspended.push(id.clone())
+    }
+    if snapshot.active_sector_session_id is .Some(active) && suspended.contains(active) {
+        fail SessionError.InvalidValue
+    }
+    let session = GameSession {
+        id: snapshot.id
+        revision: snapshot.revision
+        active_sector_session_id: snapshot.active_sector_session_id
+        suspended_sector_session_ids: suspended.clone()
+        sector_sessions: []
+        random_source
+        timeline
+    }
+    for index in 0..snapshot.sector_sessions.len() {
+        session.register(snapshot.sector_sessions[index].clone())?
+    }
+    let expected_ids = suspended.clone()
+    if session.active_sector_session_id is .Some(active) {
+        expected_ids.push(active.clone())
+    }
+    if session.sector_sessions.len() != expected_ids.len() {
+        fail SessionError.InvalidValue
+    }
+    for registration in session.sector_sessions {
+        if !expected_ids.contains(registration.id) {
+            fail SessionError.InvalidValue
+        }
+    }
+    session
+}
+
+pub fn GameSession.register(
+    mut session: GameSession,
+    move registration: SectorSessionRegistration,
+) fails { SessionError } {
+    if registration.id.is_empty() || registration.sector_id.is_empty() {
+        fail SessionError.InvalidValue
+    }
+    for index in 0..session.sector_sessions.len() {
+        if session.sector_sessions[index].id == registration.id {
+            fail SessionError.InvalidValue
+        }
+    }
+    for index in 0..registration.character_ids.len() {
+        let id = registration.character_ids[index]
+        if id.is_empty() {
+            fail SessionError.InvalidValue
+        }
+        for seen in 0..index {
+            if registration.character_ids[seen] == id {
+                fail SessionError.InvalidValue
+            }
+        }
+    }
+    for index in 0..session.sector_sessions.len() {
+        let existing = session.sector_sessions[index]
+        if existing.sector_id == registration.sector_id {
+            fail SessionError.DuplicateSectorParticipation
+        }
+        for character in registration.character_ids {
+            if existing.character_ids.contains(character) {
+                fail SessionError.DuplicateSectorParticipation
+            }
+        }
+    }
+    session.sector_sessions.push(registration)
+}
+
+pub fn GameSession.activate(
+    mut session: GameSession,
+    registration: SectorSessionRegistration,
+) fails { SessionError } {
+    let held = session.registration_index(registration.id)
+    if held is .Some(index) {
+        let existing = session.sector_sessions[index]
+        if existing.sector_id != registration.sector_id ||
+            !same_characters(existing.character_ids, registration.character_ids) {
+            fail SessionError.InvalidValue
+        }
+    } else {
+        session.register(registration.clone())?
+    }
+    if session.active_sector_session_id is .Some(active) && active != registration.id {
+        if !session.suspended_sector_session_ids.contains(active) {
+            session.suspended_sector_session_ids.push(active.clone())
+        }
+    }
+    session.remove_suspended(registration.id)
+    session.active_sector_session_id = .Some(registration.id.clone())
+}
+
+pub fn GameSession.close(mut session: GameSession, id: str) fails { SessionError } {
+    if session.registration_index(id) is .None {
+        fail SessionError.InvalidValue
+    }
+    if session.active_sector_session_id is .Some(active) && active == id {
+        session.active_sector_session_id = .None
+    }
+    session.remove_suspended(id)
+    let kept: Vec<SectorSessionRegistration> = []
+    for registration in session.sector_sessions {
+        if registration.id != id {
+            kept.push(registration.clone())
+        }
+    }
+    session.sector_sessions = kept
+}
+
+pub fn GameSession.accept_revision(mut session: GameSession, expected: u64) fails { SessionError } {
+    if session.revision != expected {
+        fail SessionError.RevisionConflict
+    }
+    session.revision += 1
+}
+
+pub fn GameSession.snapshot(session: GameSession) -> GameSessionSnapshot {
+    GameSessionSnapshot {
+        id: session.id.clone()
+        revision: session.revision
+        active_sector_session_id: session.active_sector_session_id.clone()
+        suspended_sector_session_ids: session.suspended_sector_session_ids.clone()
+        sector_sessions: session.sector_sessions.clone()
+        random_source: .Some(session.random_source.snapshot())
+        world_timeline: .Some(session.timeline.snapshot())
+    }
+}
+
+priv fn GameSession.registration_index(session: GameSession, id: str) -> Option<u64> {
+    for index in 0..session.sector_sessions.len() {
+        if session.sector_sessions[index].id == id {
+            return .Some(index)
+        }
+    }
+    .None
+}
+
+priv fn GameSession.remove_suspended(mut session: GameSession, id: str) {
+    let kept: Vec<str> = []
+    for suspended in session.suspended_sector_session_ids {
+        if suspended != id {
+            kept.push(suspended.clone())
+        }
+    }
+    session.suspended_sector_session_ids = kept
+}
+
+priv fn same_characters(left: Vec<str>, right: Vec<str>) -> bool {
+    if left.len() != right.len() {
+        return false
+    }
+    for id in left {
+        if !right.contains(id) {
+            return false
+        }
+    }
+    true
+}
+
+test "activating another sector suspends the previous visit and restoration preserves registrations" {
+    let game = GameSession.create("game-1", 0, 0)?
+    game.activate(SectorSessionRegistration { id: "visit-a", sector_id: "a", character_ids: ["1", "2"] })?
+    game.activate(SectorSessionRegistration { id: "visit-b", sector_id: "b", character_ids: ["3"] })?
+    let saved = game.snapshot()
+    assert saved.active_sector_session_id == .Some("visit-b")
+    assert saved.suspended_sector_session_ids.len() == 1
+    assert saved.suspended_sector_session_ids[0] == "visit-a"
+    let restored = GameSession.restore(saved)?
+    restored.activate(SectorSessionRegistration { id: "visit-a", sector_id: "a", character_ids: ["1", "2"] })?
+    let after = restored.snapshot()
+    assert after.active_sector_session_id == .Some("visit-a")
+    assert after.suspended_sector_session_ids[0] == "visit-b"
+    restored.close("visit-a")?
+    assert restored.snapshot().active_sector_session_id is .None
+}
+
+test "a person and a sector each participate in one open visit and a rejected activation is atomic" {
+    let game = GameSession.create("game-1", 0, 0)?
+    game.activate(SectorSessionRegistration { id: "visit-a", sector_id: "a", character_ids: ["1", "2"] })?
+    let before = game.snapshot()
+    let _ = game.activate(SectorSessionRegistration {
+        id: "visit-b"
+        sector_id: "b"
+        character_ids: ["2"]
+    }) ?? ()
+    assert game.snapshot().sector_sessions.len() == before.sector_sessions.len()
+    let _ = game.activate(SectorSessionRegistration {
+        id: "visit-c"
+        sector_id: "a"
+        character_ids: ["3"]
+    }) ?? ()
+    assert game.snapshot().sector_sessions.len() == before.sector_sessions.len()
+    let _ = game.activate(SectorSessionRegistration {
+        id: "visit-a"
+        sector_id: "a"
+        character_ids: ["2"]
+    }) ?? ()
+    assert game.snapshot().sector_sessions.len() == before.sector_sessions.len()
+    assert game.snapshot().sector_sessions.len() == before.sector_sessions.len()
+}
+
+test "revision admission refuses stale input" {
+    let game = GameSession.create("game-1", 0, 0)?
+    game.accept_revision(0)?
+    let _ = game.accept_revision(0) ?? ()
+    assert game.snapshot().revision == 1
+    assert game.snapshot().revision == 1
+}
+
+test "a session created with a seed draws the sequence of that seed and keeps its timeline second" {
+    let game = GameSession.create("game-1", 1812, 3600)?
+    let expected = granaderos.core.shared.random_source.RandomSource.create(1812)
+    let saved = game.snapshot()
+    assert saved.random_source is .Some(source) && source == expected.snapshot()
+    assert saved.world_timeline is .Some(timeline) && timeline.current_second == 3600
+}

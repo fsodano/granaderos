@@ -38,8 +38,9 @@ output and stays out of version control. The parity harness needs that artifact.
   rounding.
 - `ItemCustody`, the one-custodian invariant and guarded transfers.
 - `WorldTimeline`, world-event scheduling, ordering and pause decisions
-  (package-internal; no wasm entry yet because its callback needs a boundary
-  design).
+  (no wasm entry yet because its callback needs a boundary design).
+- `GameSession`, the active and suspended sector visits, revision admission,
+  random source and world timeline.
 
 The WebAssembly exports are `blood_random_next`, `blood_random_advance`,
 `blood_random_int`, `blood_random_int_between`, `blood_game_from_clock`,
@@ -51,6 +52,10 @@ A `u32` crosses the JavaScript boundary as a signed Number, so the host applies
 `>>> 0`; `u64` crosses as a BigInt, and `f64` as a Number. The wasm module is
 freestanding: no DOM, IndexedDB, threads or network. The JavaScript wrapper owns
 input validation, mirroring the refusals of the TypeScript classes.
+
+`blood-lint.json` allows `unwired_export`: this is a wasm library whose public
+Blood API is consumed by the JavaScript host, which the reachability lint cannot
+see. Units without a wasm entry are not wired into the application yet.
 
 The remaining slices are listed in
 [the Blood migration plan](../../../docs/plans/blood-migration.md).

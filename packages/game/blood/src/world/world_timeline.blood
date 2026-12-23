@@ -40,15 +40,15 @@ pub struct WorldTimeline {
     priv completed_event_ids: Vec<str>
 }
 
-priv fn WorldTimeline.start_at(second: u64) -> WorldTimeline {
+pub fn WorldTimeline.start_at(second: u64) -> WorldTimeline {
     WorldTimeline { current_second: second, pending_events: [], completed_event_ids: [] }
 }
 
-priv fn WorldTimeline.current_second(timeline: WorldTimeline) -> u64 {
+pub fn WorldTimeline.current_second(timeline: WorldTimeline) -> u64 {
     timeline.current_second
 }
 
-priv fn WorldTimeline.restore(
+pub fn WorldTimeline.restore(
     snapshot: WorldTimelineSnapshot,
 ) -> WorldTimeline fails { TimelineError } {
     let timeline = WorldTimeline.start_at(snapshot.current_second)
@@ -71,7 +71,7 @@ priv fn WorldTimeline.restore(
     timeline
 }
 
-priv fn WorldTimeline.schedule(
+pub fn WorldTimeline.schedule(
     mut timeline: WorldTimeline,
     move event: WorldEvent,
 ) fails { TimelineError } {
@@ -97,7 +97,7 @@ priv fn WorldTimeline.schedule(
     timeline.pending_events.push(move event)
 }
 
-priv fn WorldTimeline.advance_to(
+pub fn WorldTimeline.advance_to(
     mut timeline: WorldTimeline,
     target_second: u64,
     apply_event: WorldEvent -> ProgressDecision,
@@ -121,7 +121,7 @@ priv fn WorldTimeline.advance_to(
     timeline.current_second = target_second
 }
 
-priv fn WorldTimeline.snapshot(timeline: WorldTimeline) -> WorldTimelineSnapshot {
+pub fn WorldTimeline.snapshot(timeline: WorldTimeline) -> WorldTimelineSnapshot {
     let pending = timeline.pending_events.clone()
     pending.sort_by { left, right =>
         if left.at_second < right.at_second {
@@ -145,7 +145,7 @@ priv fn WorldTimeline.snapshot(timeline: WorldTimeline) -> WorldTimelineSnapshot
     }
 }
 
-priv fn WorldTimeline.earliest(timeline: WorldTimeline) -> Option<WorldEvent> {
+pub fn WorldTimeline.earliest(timeline: WorldTimeline) -> Option<WorldEvent> {
     if timeline.pending_events.is_empty() {
         return .None
     }
@@ -161,7 +161,7 @@ priv fn WorldTimeline.earliest(timeline: WorldTimeline) -> Option<WorldEvent> {
     .Some(timeline.pending_events[best].clone())
 }
 
-priv fn WorldTimeline.remove(mut timeline: WorldTimeline, id: str) {
+pub fn WorldTimeline.remove(mut timeline: WorldTimeline, id: str) {
     let kept: Vec<WorldEvent> = []
     for existing in timeline.pending_events {
         if existing.id != id {
