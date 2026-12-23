@@ -1,0 +1,70 @@
+namespace granaderos.core.combat.reprime_work
+
+// Ports `packages/game/domain/combat/reprime-work.ts`.
+pub const NORMAL_COST: u64 = 15
+pub const TRAINED_COST: u64 = 10
+
+@derive(Copy, Eq)
+pub enum FirearmHand {
+    Primary
+    Offhand
+}
+
+@derive(Eq)
+pub struct ReprimePlan {
+    pub hands: Vec<FirearmHand>
+    pub required: u64
+    pub pending: u64
+    pub pa: u64
+    pub total_pa: u64
+    pub cost: u64
+}
+
+pub struct ReprimeWork {
+    priv required: Vec<FirearmHand>
+    priv cost: u64
+}
+
+pub fn ReprimeWork.new(move required: Vec<FirearmHand>, trained: bool) -> ReprimeWork {
+    ReprimeWork { required, cost: if trained { TRAINED_COST } else { NORMAL_COST } }
+}
+
+pub fn ReprimeWork.cost(work: ReprimeWork) -> u64 {
+    work.cost
+}
+
+/// The hands that fit in `budget`, in their required order.
+pub fn ReprimeWork.plan(work: ReprimeWork, budget: u64) -> ReprimePlan {
+    let count = std.num.min(work.required.len(), budget / work.cost)
+    let hands: Vec<FirearmHand> = []
+    for index in 0..count {
+        hands.push(work.required[index])
+    }
+    ReprimePlan {
+        hands
+        required: work.required.len()
+        pending: work.required.len() - count
+        pa: count * work.cost
+        total_pa: work.required.len() * work.cost
+        cost: work.cost
+    }
+}
+
+test "training lowers the per-hand cost" {
+    let untrained = ReprimeWork.new([FirearmHand.Primary], false)
+    let trained = ReprimeWork.new([FirearmHand.Primary], true)
+    assert untrained.cost() == NORMAL_COST
+    assert trained.cost() == TRAINED_COST
+}
+
+test "the plan fills hands in order and reports the pending work" {
+    let work = ReprimeWork.new([FirearmHand.Primary, FirearmHand.Offhand], false)
+    let none = work.plan(0)
+    assert none.hands.is_empty()
+    assert none.pending == 2 && none.pa == 0 && none.total_pa == 30
+    let one = work.plan(20)
+    assert one.hands.len() == 1 && one.hands[0] == FirearmHand.Primary
+    assert one.pending == 1 && one.pa == 15
+    let both = work.plan(100)
+    assert both.hands.len() == 2 && both.pending == 0 && both.pa == 30
+}
