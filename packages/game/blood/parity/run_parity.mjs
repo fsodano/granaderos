@@ -7,6 +7,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { RandomSource } from '../../domain/shared/random-source.ts';
+import { Money } from '../../domain/finance/money.ts';
+import { Treasury } from '../../domain/finance/treasury.ts';
 import { GameTime, gameSecondsFromCampaignClock } from '../../domain/shared/game-time.ts';
 import {
   atMovementPace,
@@ -134,9 +136,60 @@ function checkMovementPace() {
   }
 }
 
+function checkFinance() {
+  const amounts = [0, 1, 999, 500_000_000, 1_000_000_000];
+  for (const a of amounts) {
+    for (const b of amounts) {
+      if (a + b <= 1_000_000_000) {
+        same(
+          `money plus(${a}, ${b})`,
+          core.blood_money_plus(BigInt(a), BigInt(b)),
+          BigInt(Money.pesos(a).plus(Money.pesos(b)).pesos),
+        );
+      }
+      if (a >= b) {
+        same(
+          `money minus(${a}, ${b})`,
+          core.blood_money_minus(BigInt(a), BigInt(b)),
+          BigInt(Money.pesos(a).minus(Money.pesos(b)).pesos),
+        );
+      }
+      same(
+        `treasury pay(${a}, ${b})`,
+        core.blood_treasury_after_pay(BigInt(a), BigInt(b)),
+        BigInt(payTreasury(a, b)),
+      );
+      if (a + b <= 1_000_000_000) {
+        same(
+          `treasury receive(${a}, ${b})`,
+          core.blood_treasury_after_receive(BigInt(a), BigInt(b)),
+          BigInt(receiveTreasury(a, b)),
+        );
+      }
+    }
+  }
+}
+
+function payTreasury(balance, amount) {
+  const treasury = new Treasury(Money.pesos(balance));
+  try {
+    treasury.pay(Money.pesos(amount));
+  } catch {
+    // The wasm export leaves the balance unchanged on refusal.
+  }
+  return treasury.balance.pesos;
+}
+
+function receiveTreasury(balance, amount) {
+  const treasury = new Treasury(Money.pesos(balance));
+  treasury.receive(Money.pesos(amount));
+  return treasury.balance.pesos;
+}
+
 checkRandomSource();
 checkGameTime();
 checkMovementPace();
+checkFinance();
 
 console.log(`${checks - failures}/${checks} differential checks passed`);
 process.exit(failures === 0 ? 0 : 1);

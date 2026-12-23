@@ -1,0 +1,30 @@
+namespace granaderos.core.finance.treasury
+
+/// The campaign treasury. Ports `packages/game/domain/finance/treasury.ts`.
+@derive(Copy)
+pub struct Treasury {
+    priv balance: granaderos.core.finance.money.Money
+}
+
+pub fn Treasury.new(balance: granaderos.core.finance.money.Money) -> Treasury {
+    Treasury { balance }
+}
+
+pub fn Treasury.balance(treasury: Treasury) -> granaderos.core.finance.money.Money {
+    treasury.balance
+}
+
+pub fn Treasury.can_pay(treasury: Treasury, amount: granaderos.core.finance.money.Money) -> bool {
+    granaderos.core.finance.money.Money.covers(treasury.balance, amount)
+}
+
+pub fn Treasury.pay(
+    mut treasury: Treasury,
+    amount: granaderos.core.finance.money.Money,
+) fails { granaderos.core.shared.domain_refusal.DomainRefusal } {
+    treasury.balance = granaderos.core.finance.money.Money.minus(treasury.balance, amount)?
+}
+
+pub fn Treasury.receive(mut treasury: Treasury, amount: granaderos.core.finance.money.Money) {
+    treasury.balance = granaderos.core.finance.money.Money.plus(treasury.balance, amount)
+}

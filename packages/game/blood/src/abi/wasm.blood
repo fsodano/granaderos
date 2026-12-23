@@ -70,3 +70,33 @@ pub fn faster_action_cost(former_cost: f64) -> f64 {
 pub fn faster_seconds(former_seconds: f64) -> f64 {
     granaderos.core.shared.movement_pace.faster_seconds(former_seconds)
 }
+
+priv fn pesos(amount: u64) -> granaderos.core.finance.money.Money {
+    granaderos.core.finance.money.Money.check(amount) ?? granaderos.core.finance.money.Money(0)
+}
+
+@export("blood_money_plus")
+pub fn money_plus(a: u64, b: u64) -> u64 {
+    granaderos.core.finance.money.Money.plus(pesos(a), pesos(b))
+}
+
+@export("blood_money_minus")
+pub fn money_minus(a: u64, b: u64) -> u64 {
+    granaderos.core.finance.money.Money.minus(pesos(a), pesos(b)) ?? pesos(0)
+}
+
+@export("blood_treasury_after_pay")
+pub fn treasury_after_pay(balance: u64, amount: u64) -> u64 {
+    let treasury = granaderos.core.finance.treasury.Treasury.new(pesos(balance))
+    if granaderos.core.finance.treasury.Treasury.can_pay(treasury, pesos(amount)) {
+        granaderos.core.finance.treasury.Treasury.pay(mut treasury, pesos(amount)) ?? ()
+    }
+    granaderos.core.finance.treasury.Treasury.balance(treasury)
+}
+
+@export("blood_treasury_after_receive")
+pub fn treasury_after_receive(balance: u64, amount: u64) -> u64 {
+    let treasury = granaderos.core.finance.treasury.Treasury.new(pesos(balance))
+    granaderos.core.finance.treasury.Treasury.receive(mut treasury, pesos(amount))
+    granaderos.core.finance.treasury.Treasury.balance(treasury)
+}
