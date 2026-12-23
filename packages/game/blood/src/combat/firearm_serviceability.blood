@@ -1,0 +1,28 @@
+namespace granaderos.core.combat.firearm_serviceability
+
+// Mechanical condition is separate from firearm ownership and held-hand layout.
+// Callers keep their ordinary firearm and capacity checks; older records have
+// no condition field, and a missing condition means a perfect one.
+// Ports `packages/game/domain/combat/firearm-serviceability.ts`.
+
+pub const BROKEN_FIREARM_REASON: str = "El arma está rota: reparala o elegí otra."
+
+@derive(Copy)
+pub struct FirearmConditionRecord {
+    pub condition: Option<u32>
+}
+
+pub fn firearm_serviceable(gun: Option<FirearmConditionRecord>) -> bool {
+    if gun is .Some(record) {
+        (record.condition ?? 100) > 0
+    } else {
+        false
+    }
+}
+
+test "a firearm with condition left is serviceable" {
+    assert firearm_serviceable(.None) == false
+    assert firearm_serviceable(.Some(FirearmConditionRecord { condition: .None }))
+    assert firearm_serviceable(.Some(FirearmConditionRecord { condition: .Some(1) }))
+    assert !firearm_serviceable(.Some(FirearmConditionRecord { condition: .Some(0) }))
+}
