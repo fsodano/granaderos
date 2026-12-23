@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { RandomSource } from '../../domain/shared/random-source.ts';
 import { Money } from '../../domain/finance/money.ts';
 import { Treasury } from '../../domain/finance/treasury.ts';
+import { ItemCustody } from '../../domain/world/item-custody.ts';
 import { GameTime, gameSecondsFromCampaignClock } from '../../domain/shared/game-time.ts';
 import {
   atMovementPace,
@@ -186,10 +187,81 @@ function receiveTreasury(balance, amount) {
   return treasury.balance.pesos;
 }
 
+const encoder = new TextEncoder();
+
+function writeText(text) {
+  const bytes = encoder.encode(text);
+  if (bytes.length === 0) {
+    return { ptr: 0, len: 0 };
+  }
+  const ptr = core.blood_alloc(bytes.length, 1) >>> 0;
+  new Uint8Array(core.memory.buffer, ptr, bytes.length).set(bytes);
+  return { ptr, len: bytes.length };
+}
+
+function freeText(slot) {
+  if (slot.len > 0) {
+    core.blood_free(slot.ptr, slot.len);
+  }
+}
+
+const custodianKinds = ['character', 'container', 'ground', 'corpse'];
+
+function expectedCustodyStatus(item, expectedKind, expectedId, destinationKind, destinationId) {
+  try {
+    const custody = new ItemCustody(item, { kind: custodianKinds[expectedKind], id: expectedId });
+    custody.transferFrom(
+      { kind: custodianKinds[expectedKind], id: expectedId },
+      { kind: custodianKinds[destinationKind], id: destinationId },
+    );
+    return 0;
+  } catch {
+    return 1;
+  }
+}
+
+function checkCustody() {
+  const items = ['sword', '', 'rifle'];
+  const holders = [
+    [0, 'maria'],
+    [2, 'maria'],
+    [0, ''],
+    [3, 'body-1'],
+  ];
+  for (const item of items) {
+    for (const [expectedKind, expectedId] of holders) {
+      for (const [destinationKind, destinationId] of holders) {
+        const itemSlot = writeText(item);
+        const expectedSlot = writeText(expectedId);
+        const destinationSlot = writeText(destinationId);
+        const status = core.blood_custody_transfer(
+          itemSlot.ptr,
+          itemSlot.len,
+          expectedKind,
+          expectedSlot.ptr,
+          expectedSlot.len,
+          destinationKind,
+          destinationSlot.ptr,
+          destinationSlot.len,
+        );
+        freeText(itemSlot);
+        freeText(expectedSlot);
+        freeText(destinationSlot);
+        same(
+          `custody(${JSON.stringify(item)}, ${expectedKind}:${JSON.stringify(expectedId)} -> ${destinationKind}:${JSON.stringify(destinationId)})`,
+          status,
+          expectedCustodyStatus(item, expectedKind, expectedId, destinationKind, destinationId),
+        );
+      }
+    }
+  }
+}
+
 checkRandomSource();
 checkGameTime();
 checkMovementPace();
 checkFinance();
+checkCustody();
 
 console.log(`${checks - failures}/${checks} differential checks passed`);
 process.exit(failures === 0 ? 0 : 1);

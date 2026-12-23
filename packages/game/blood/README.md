@@ -36,12 +36,13 @@ output and stays out of version control. The parity harness needs that artifact.
 - `GameTime`, campaign clocks, elapsed seconds and hour/second accessors.
 - `MovementPace`, the faster movement share and its action-point and second
   rounding.
+- `ItemCustody`, the one-custodian invariant and guarded transfers.
 
 The WebAssembly exports are `blood_random_next`, `blood_random_advance`,
 `blood_random_int`, `blood_random_int_between`, `blood_game_from_clock`,
 `blood_game_hour`, `blood_game_second_of_hour`, `blood_game_after`,
-`blood_movement_pace`, `blood_faster_action_cost` and
-`blood_faster_seconds`.
+`blood_movement_pace`, `blood_faster_action_cost`,
+`blood_faster_seconds` and `blood_custody_transfer`.
 
 A `u32` crosses the JavaScript boundary as a signed Number, so the host applies
 `>>> 0`; `u64` crosses as a BigInt, and `f64` as a Number. The wasm module is

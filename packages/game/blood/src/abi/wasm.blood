@@ -100,3 +100,36 @@ pub fn treasury_after_receive(balance: u64, amount: u64) -> u64 {
     granaderos.core.finance.treasury.Treasury.receive(mut treasury, pesos(amount))
     granaderos.core.finance.treasury.Treasury.balance(treasury)
 }
+
+priv fn custodian(kind: u32, id: [u8]) -> Option<granaderos.core.world.item_custody.ItemCustodian> {
+    let text = std.text.from_utf8_slice(id) ?? return .None
+    let parsed = match kind {
+        0 => granaderos.core.world.item_custody.ItemCustodianKind.Character
+        1 => granaderos.core.world.item_custody.ItemCustodianKind.Container
+        2 => granaderos.core.world.item_custody.ItemCustodianKind.Ground
+        3 => granaderos.core.world.item_custody.ItemCustodianKind.Corpse
+        _ => return .None
+    }
+    .Some(granaderos.core.world.item_custody.ItemCustodian { kind: parsed, id: text })
+}
+
+/// 0 transferred, 1 refused by custody, 2 malformed input.
+@export("blood_custody_transfer")
+pub fn custody_transfer(
+    item: [u8],
+    expected_kind: u32,
+    expected_id: [u8],
+    destination_kind: u32,
+    destination_id: [u8],
+) -> u32 {
+    let item_id = std.text.from_utf8_slice(item) ?? return 2
+    let expected = custodian(expected_kind, expected_id) ?? return 2
+    let destination = custodian(destination_kind, destination_id) ?? return 2
+    let custody = try { granaderos.core.world.item_custody.ItemCustody.new(item_id, expected.clone())? } catch {
+        granaderos.core.world.item_custody.CustodyError.MissingItemIdentity
+        | granaderos.core.world.item_custody.CustodyError.MissingCustodianIdentity
+        | granaderos.core.world.item_custody.CustodyError.CustodianMismatch => return 1
+    }
+    let _ = custody.transfer_from(expected, destination) ?? return 1
+    0
+}
