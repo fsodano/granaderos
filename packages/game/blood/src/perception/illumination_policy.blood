@@ -1,0 +1,49 @@
+namespace granaderos.core.perception.illumination_policy
+
+// Ports `packages/game/domain/perception/illumination-policy.ts`.
+pub const DAYLIGHT: f64 = 1.0
+pub const NIGHT_AMBIENT: f64 = 0.08
+pub const BRIGHT_TARGET_THRESHOLD: f64 = 0.25
+
+@derive(Copy)
+pub struct VisibleLightSource {
+    pub distance: f64
+    pub radius: f64
+    pub intensity: f64
+}
+
+pub fn daylight() -> f64 {
+    DAYLIGHT
+}
+
+/// The strongest light that reaches the observer, clamped to daylight, with the
+/// night ambient as the floor.
+pub fn night(sources: Vec<VisibleLightSource>) -> f64 {
+    let illumination: f64 = NIGHT_AMBIENT
+    for source in sources {
+        if source.distance <= source.radius {
+            let received = source.intensity * (1.0 - source.distance / (source.radius + 1.0))
+            illumination = std.f64.max(illumination, received)
+        }
+    }
+    std.f64.clamp(illumination, 0.0, DAYLIGHT)
+}
+
+test "night with no sources is the ambient" {
+    assert night([]) == NIGHT_AMBIENT
+}
+
+test "a source inside its radius lights the observer" {
+    assert night([VisibleLightSource { distance: 0.0, radius: 4.0, intensity: 1.0 }]) == 1.0
+    let edge = night([VisibleLightSource { distance: 4.0, radius: 4.0, intensity: 1.0 }])
+    assert edge > 0.19 && edge < 0.21
+    assert night([VisibleLightSource { distance: 0.0, radius: 4.0, intensity: 0.5 }]) == 0.5
+}
+
+test "a source beyond its radius is ignored and the strongest wins" {
+    assert night([VisibleLightSource { distance: 5.0, radius: 4.0, intensity: 1.0 }]) == NIGHT_AMBIENT
+    assert night([
+        VisibleLightSource { distance: 0.0, radius: 4.0, intensity: 0.1 },
+        VisibleLightSource { distance: 0.0, radius: 4.0, intensity: 0.4 },
+    ]) == 0.4
+}
