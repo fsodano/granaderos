@@ -1,0 +1,219 @@
+namespace granaderos.core.world.world_timeline
+
+/// A world event and the decision its application returns.
+/// Ports `packages/game/domain/world/world-timeline.ts`.
+@derive(Copy, Eq)
+pub enum ProgressDecision {
+    Continue
+    Pause
+}
+
+@derive(Copy, Eq)
+pub enum TimelineError {
+    InvalidTime
+    DuplicateCompletion
+    MissingEventIdentity
+    DuplicatePendingEvent
+    EventBeforeAcceptedTime
+    CompletedEventRescheduled
+    EventIdentityConflict
+    TimeMovedBackwards
+}
+
+@derive(Eq)
+pub struct WorldEvent {
+    pub id: str
+    pub kind: str
+    pub subject_id: str
+    pub at_second: u64
+}
+
+pub struct WorldTimelineSnapshot {
+    pub current_second: u64
+    pub pending_events: Vec<WorldEvent>
+    pub completed_event_ids: Vec<str>
+}
+
+pub struct WorldTimeline {
+    priv current_second: u64
+    priv pending_events: Vec<WorldEvent>
+    priv completed_event_ids: Vec<str>
+}
+
+priv fn WorldTimeline.start_at(second: u64) -> WorldTimeline {
+    WorldTimeline { current_second: second, pending_events: [], completed_event_ids: [] }
+}
+
+priv fn WorldTimeline.current_second(timeline: WorldTimeline) -> u64 {
+    timeline.current_second
+}
+
+priv fn WorldTimeline.restore(
+    snapshot: WorldTimelineSnapshot,
+) -> WorldTimeline fails { TimelineError } {
+    let timeline = WorldTimeline.start_at(snapshot.current_second)
+    for index in 0..snapshot.completed_event_ids.len() {
+        let id = snapshot.completed_event_ids[index]
+        if id.is_empty() {
+            fail .MissingEventIdentity
+        }
+        if timeline.completed_event_ids.contains(id) {
+            fail .DuplicateCompletion
+        }
+        timeline.completed_event_ids.push(id.clone())
+    }
+    for event in snapshot.pending_events {
+        if timeline.pending_events.any({ pending => pending.id == event.id }) {
+            fail .DuplicatePendingEvent
+        }
+        timeline.schedule(event.clone())?
+    }
+    timeline
+}
+
+priv fn WorldTimeline.schedule(
+    mut timeline: WorldTimeline,
+    move event: WorldEvent,
+) fails { TimelineError } {
+    if event.id.is_empty() || event.kind.is_empty() || event.subject_id.is_empty() {
+        fail .MissingEventIdentity
+    }
+    if event.at_second < timeline.current_second {
+        fail .EventBeforeAcceptedTime
+    }
+    if timeline.completed_event_ids.contains(event.id) {
+        fail .CompletedEventRescheduled
+    }
+    for existing in timeline.pending_events {
+        if existing.id == event.id {
+            if existing.at_second != event.at_second ||
+                existing.kind != event.kind ||
+                existing.subject_id != event.subject_id {
+                fail .EventIdentityConflict
+            }
+            return
+        }
+    }
+    timeline.pending_events.push(move event)
+}
+
+priv fn WorldTimeline.advance_to(
+    mut timeline: WorldTimeline,
+    target_second: u64,
+    apply_event: WorldEvent -> ProgressDecision,
+) fails { TimelineError } {
+    if target_second < timeline.current_second {
+        fail .TimeMovedBackwards
+    }
+    loop {
+        let .Some(event) = timeline.earliest() else { break }
+        if event.at_second > target_second {
+            break
+        }
+        let decision = apply_event(event.clone())
+        timeline.current_second = event.at_second
+        timeline.remove(event.id)
+        timeline.completed_event_ids.push(event.id)
+        if decision is .Pause {
+            return
+        }
+    }
+    timeline.current_second = target_second
+}
+
+priv fn WorldTimeline.snapshot(timeline: WorldTimeline) -> WorldTimelineSnapshot {
+    let pending = timeline.pending_events.clone()
+    pending.sort_by { left, right =>
+        if left.at_second < right.at_second {
+            .Less
+        } else if left.at_second > right.at_second {
+            .Greater
+        } else if left.id < right.id {
+            .Less
+        } else if left.id > right.id {
+            .Greater
+        } else {
+            .Equal
+        }
+    }
+    let completed = timeline.completed_event_ids.clone()
+    completed.sort()
+    WorldTimelineSnapshot {
+        current_second: timeline.current_second
+        pending_events: pending
+        completed_event_ids: completed
+    }
+}
+
+priv fn WorldTimeline.earliest(timeline: WorldTimeline) -> Option<WorldEvent> {
+    if timeline.pending_events.is_empty() {
+        return .None
+    }
+    let best: u64 = 0
+    for index in 1..timeline.pending_events.len() {
+        let candidate = timeline.pending_events[index]
+        let held = timeline.pending_events[best]
+        if candidate.at_second < held.at_second ||
+            (candidate.at_second == held.at_second && candidate.id < held.id) {
+            best = index
+        }
+    }
+    .Some(timeline.pending_events[best].clone())
+}
+
+priv fn WorldTimeline.remove(mut timeline: WorldTimeline, id: str) {
+    let kept: Vec<WorldEvent> = []
+    for existing in timeline.pending_events {
+        if existing.id != id {
+            kept.push(existing.clone())
+        }
+    }
+    timeline.pending_events = kept
+}
+
+test "events apply in time order and a pause stops the clock at the event" {
+    let timeline = WorldTimeline.start_at(0)
+    timeline.schedule(WorldEvent { id: "b", kind: "campaign-step", subject_id: "x", at_second: 5 })?
+    timeline.schedule(WorldEvent { id: "a", kind: "campaign-step", subject_id: "y", at_second: 5 })?
+    timeline.schedule(WorldEvent { id: "c", kind: "campaign-step", subject_id: "z", at_second: 9 })?
+    timeline.advance_to(10, { event =>
+        if event.id == "c" { ProgressDecision.Pause } else { .Continue }
+    })?
+    assert timeline.current_second() == 9
+    let saved = timeline.snapshot()
+    assert saved.completed_event_ids.len() == 3
+    assert saved.completed_event_ids[0] == "a"
+    assert saved.completed_event_ids[1] == "b"
+    assert saved.completed_event_ids[2] == "c"
+    assert saved.pending_events.is_empty()
+}
+
+test "a restored timeline rejects duplicate receipts and pending identities" {
+    let duplicate = WorldTimelineSnapshot {
+        current_second: 0
+        pending_events: []
+        completed_event_ids: ["a", "a"]
+    }
+    let refused = WorldTimeline.restore(duplicate) ?? WorldTimeline.start_at(99)
+    assert refused.current_second() == 99
+    let pending = WorldEvent { id: "a", kind: "k", subject_id: "s", at_second: 1 }
+    let twice = WorldTimelineSnapshot {
+        current_second: 0
+        pending_events: [pending.clone(), pending]
+        completed_event_ids: []
+    }
+    let refused = WorldTimeline.restore(twice) ?? WorldTimeline.start_at(99)
+    assert refused.current_second() == 99
+}
+
+test "a scheduled identity cannot change its consequences" {
+    let timeline = WorldTimeline.start_at(3)
+    timeline.schedule(WorldEvent { id: "a", kind: "k", subject_id: "s", at_second: 3 })?
+    let _ = timeline.schedule(WorldEvent {
+        id: "a"
+        kind: "other"
+        subject_id: "s"
+        at_second: 3
+    }) ?? ()
+    assert timeline.snapshot().pending_events.len() == 1
+}

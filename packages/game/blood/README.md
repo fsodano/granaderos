@@ -37,6 +37,9 @@ output and stays out of version control. The parity harness needs that artifact.
 - `MovementPace`, the faster movement share and its action-point and second
   rounding.
 - `ItemCustody`, the one-custodian invariant and guarded transfers.
+- `WorldTimeline`, world-event scheduling, ordering and pause decisions
+  (package-internal; no wasm entry yet because its callback needs a boundary
+  design).
 
 The WebAssembly exports are `blood_random_next`, `blood_random_advance`,
 `blood_random_int`, `blood_random_int_between`, `blood_game_from_clock`,
