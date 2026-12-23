@@ -60,6 +60,31 @@ arrives in JavaScript as a signed Number (`>>> 0`), and a `u64` as a BigInt.
 | 5 | Application use cases and repository ports | Use-case tests with in-memory repositories |
 | 6 | Editor domain and application | Editor tests against the same campaign fixtures |
 
+## Boundary notes
+
+The wasm ABI is the part that decides how fast the rest can move:
+
+- `u32` arrives in JavaScript as a signed Number (`>>> 0`), `u64` as a BigInt,
+  and `f64` as a Number.
+- `[u8]` parameters pass as `(ptr, len)`. The host allocates with
+  `blood_alloc`, frees with `blood_free`, and recreates typed-array views after
+  any call that can grow memory.
+- Enum tags cross as `u32`; the JavaScript wrapper validates inputs and owns
+  the user-facing refusals.
+- Compound records start as JSON bytes, matching the existing battle worker
+  messages, and move to `@repr(C)` records or `bind.Pack` only when profiling
+  shows the copies matter.
+
+Three TypeScript shapes need a decision before their units move:
+
+- `Record<string, unknown>` metadata (for example `Item`): either a typed
+  Blood sum type for known metadata or opaque JSON bytes.
+- Callbacks such as `WorldTimeline.advanceTo` and `ResidentRoutine.advanceTo`:
+  either a JSON request/response entry that returns the event decisions, or a
+  Blood-side policy type.
+- Mutable object graphs with optional fields: Blood value structs with
+  `Option<T>` fields and explicit write-back, rather than shared references.
+
 ## Verification
 
 Each slice must:
