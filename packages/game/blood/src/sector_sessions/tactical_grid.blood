@@ -1,0 +1,27 @@
+namespace granaderos.core.sector_sessions.tactical_grid
+
+/// Spreadsheet-style row names continue past Z on large tactical maps.
+/// Ports `packages/game/domain/sector-sessions/tactical-grid.ts`.
+pub fn tactical_grid_label(x: u64, y: u64) -> str {
+    let digits = std.bytes.Bytes.new()
+    let n = y + 1
+    while n > 0 {
+        n -= 1
+        digits.push_byte(65 + (n % 26).to_u8())
+        n = n / 26
+    }
+    let label = std.bytes.Bytes.new()
+    for index in 0..digits.len() {
+        label.push_byte(digits.view_of()[digits.len() - 1 - index])
+    }
+    label.push_u64(x + 1)
+    label.to_str() ?? ""
+}
+
+test "columns and rows start at one and rows roll over past Z" {
+    assert tactical_grid_label(0, 0) == "A1"
+    assert tactical_grid_label(25, 0) == "A26"
+    assert tactical_grid_label(0, 25) == "Z1"
+    assert tactical_grid_label(0, 26) == "AA1"
+    assert tactical_grid_label(1, 27) == "AB2"
+}
