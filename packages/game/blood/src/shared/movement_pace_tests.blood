@@ -1,0 +1,25 @@
+namespace granaderos.core.shared.movement_pace
+
+// Ports `packages/game/domain/shared/movement-pace.ts`.
+
+test "the faster pace pays two thirds of the former cost" {
+    assert at_movement_pace(3.0) == 2.0
+    assert at_movement_pace(6.0) == 4.0
+    assert at_movement_pace(0.0) == 0.0
+}
+
+test "action-point costs round to whole units and never below one" {
+    assert faster_action_cost(0.0) == 1.0
+    assert faster_action_cost(1.0) == 1.0
+    assert faster_action_cost(2.0) == 1.0
+    assert faster_action_cost(3.0) == 2.0
+    assert faster_action_cost(4.0) == 3.0
+}
+
+test "game seconds round up and never below one" {
+    assert faster_seconds(0.0) == 1.0
+    assert faster_seconds(1.0) == 1.0
+    assert faster_seconds(2.0) == 2.0
+    assert faster_seconds(3.0) == 2.0
+    assert faster_seconds(4.0) == 3.0
+}

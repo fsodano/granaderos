@@ -1,0 +1,52 @@
+namespace granaderos.core.shared.random_source
+
+// Ports `packages/game/domain/shared/random-source.test.ts`. Invalid seeds
+// (`1812.5`, `-1`, `4294967296`, NaN, infinity) cannot be written in Blood
+// because a seed is a `u32`; the TypeScript test keeps covering them at the
+// JavaScript boundary.
+
+test "the source reproduces the campaign sequence for seed 1812" {
+    let source = RandomSource.create(1812)
+    assert source.next() == 0.9383129708003253
+    assert source.next() == 0.6337893842719495
+    assert source.next() == 0.5109232396353036
+    assert source.next() == 0.7415219265967607
+}
+
+test "integer draws stay inside the requested range" {
+    let source = RandomSource.create(1812)
+    for _ in 0..100 {
+        let exclusive = source.next_int(6)?
+        assert exclusive < 6
+        let inclusive = source.next_int_between(3, 7)?
+        assert inclusive >= 3 && inclusive <= 7
+    }
+}
+
+test "invalid ranges are refused" {
+    let source = RandomSource.create(1812)
+    let empty = source.next_int(0) catch { granaderos.core.shared.domain_refusal.DomainRefusal.InvalidValue => 1, _ => ? }
+    assert empty == 1
+    let reversed = source.next_int_between(5, 3) catch { granaderos.core.shared.domain_refusal.DomainRefusal.InvalidValue => 1, _ => ? }
+    assert reversed == 1
+}
+
+test "a source restored from its snapshot repeats the same values" {
+    let source = RandomSource.create(1812)
+    let saved = source.snapshot()
+    assert saved.seed == 1812
+    let first = source.next()
+    let second = source.next()
+    let restored = RandomSource.restore(saved)
+    assert restored.next() == first
+    assert restored.next() == second
+}
+
+test "a snapshot taken after draws continues the sequence from that point" {
+    let source = RandomSource.create(1812)
+    let _ = source.next()
+    let _ = source.next()
+    let restored = RandomSource.restore(source.snapshot())
+    assert restored.next() == source.next()
+    assert restored.next() == source.next()
+}

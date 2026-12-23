@@ -1,0 +1,46 @@
+namespace granaderos.core.perception.known_sector_policy
+
+// What the player may know about a sector: friendly people are always admitted,
+// and everything else needs both sight and interior knowledge.
+// Ports `packages/game/domain/perception/known-sector-policy.ts`.
+
+@derive(Copy, Eq)
+pub struct ObservationFacts {
+    pub friendly: bool
+    pub visible: bool
+    pub interior_known: bool
+}
+
+priv fn admits_character(facts: ObservationFacts) -> bool {
+    facts.friendly || (facts.visible && facts.interior_known)
+}
+
+priv fn admits_prop(visible: bool, interior_known: bool) -> bool {
+    visible && interior_known
+}
+
+priv fn retains_reflecting_cover(stone_obstacle: bool, visible: bool) -> bool {
+    !stone_obstacle || visible
+}
+
+test "a character is admitted when friendly or fully observed" {
+    assert admits_character(ObservationFacts { friendly: true, visible: false, interior_known: false })
+    assert admits_character(ObservationFacts { friendly: false, visible: true, interior_known: true })
+    assert !admits_character(ObservationFacts {
+        friendly: false
+        visible: true
+        interior_known: false
+    })
+}
+
+test "props need sight and interior knowledge" {
+    assert admits_prop(true, true)
+    assert !admits_prop(true, false)
+    assert !admits_prop(false, true)
+}
+
+test "stone cover keeps reflecting until it is seen" {
+    assert !retains_reflecting_cover(true, false)
+    assert retains_reflecting_cover(true, true)
+    assert retains_reflecting_cover(false, false)
+}

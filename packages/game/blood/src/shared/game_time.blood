@@ -1,0 +1,61 @@
+namespace granaderos.core.shared.game_time
+
+/// Whole game seconds, exact in `u64`. The TypeScript version stores a JS
+/// Number and refuses values beyond 2^53-1; exact seconds are the Blood
+/// contract, and the values that cross to JavaScript stay in the shared range.
+pub const SECONDS_PER_HOUR: u64 = 3600
+pub const HOURS_PER_DAY: u64 = 24
+
+/// A campaign clock as the player interface reports it. A missing second of
+/// the hour counts as zero.
+@derive(Copy)
+pub struct CampaignClock {
+    pub hour: u64
+    pub second_of_hour: Option<u64>
+}
+
+@derive(Copy)
+pub struct GameTime {
+    priv seconds: u64
+}
+
+/// The accepted game second for a campaign clock, without refusing an
+/// unusual clock. As in the TypeScript version, the hour may exceed a day.
+pub fn game_seconds_from_campaign_clock(clock: CampaignClock) -> u64 {
+    clock.hour * SECONDS_PER_HOUR + (clock.second_of_hour ?? 0)
+}
+
+pub fn GameTime.at_seconds(seconds: u64) -> GameTime {
+    GameTime { seconds }
+}
+
+pub fn GameTime.from_campaign_clock(
+    hour: u64,
+    second_of_hour: u64,
+) -> GameTime fails { granaderos.core.shared.domain_refusal.DomainRefusal } {
+    if second_of_hour >= SECONDS_PER_HOUR {
+        fail .InvalidValue
+    }
+    GameTime.at_seconds(
+        game_seconds_from_campaign_clock(CampaignClock {
+            hour
+            second_of_hour: .Some(second_of_hour)
+        }),
+    )
+}
+
+pub fn GameTime.after_seconds(time: GameTime, duration: u64) -> GameTime {
+    GameTime.at_seconds(time.seconds + duration)
+}
+
+pub fn GameTime.seconds(time: GameTime) -> u64 {
+    time.seconds
+}
+
+pub fn GameTime.hour(time: GameTime) -> u64 {
+    time.seconds / SECONDS_PER_HOUR
+}
+
+pub fn GameTime.second_of_hour(time: GameTime) -> u64 {
+    time.seconds % SECONDS_PER_HOUR
+}

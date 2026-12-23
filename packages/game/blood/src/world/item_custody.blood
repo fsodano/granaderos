@@ -1,0 +1,63 @@
+namespace granaderos.core.world.item_custody
+
+/// The four places an item can live. Every item has exactly one custodian.
+/// Ports `packages/game/domain/world/item-custody.ts`.
+@derive(Copy, Eq)
+pub enum ItemCustodianKind {
+    Character
+    Container
+    Ground
+    Corpse
+}
+
+@derive(Copy, Eq)
+pub enum CustodyError {
+    MissingItemIdentity
+    MissingCustodianIdentity
+    CustodianMismatch
+}
+
+@derive(Eq)
+pub struct ItemCustodian {
+    pub kind: ItemCustodianKind
+    pub id: str
+}
+
+pub struct ItemCustody {
+    pub item_id: str
+    priv custodian: ItemCustodian
+}
+
+pub fn ItemCustody.new(
+    move item_id: str,
+    move custodian: ItemCustodian,
+) -> ItemCustody fails { CustodyError } {
+    if item_id.is_empty() {
+        fail .MissingItemIdentity
+    }
+    if custodian.id.is_empty() {
+        fail .MissingCustodianIdentity
+    }
+    ItemCustody { item_id, custodian }
+}
+
+pub fn ItemCustody.held_by(custody: ItemCustody, custodian: ItemCustodian) -> bool {
+    custody.custodian.kind == custodian.kind && custody.custodian.id == custodian.id
+}
+
+/// Moves the item to `destination` only when `expected` still holds it, and
+/// returns the new custodian.
+pub fn ItemCustody.transfer_from(
+    mut custody: ItemCustody,
+    expected: ItemCustodian,
+    move destination: ItemCustodian,
+) -> ItemCustodian fails { CustodyError } {
+    if destination.id.is_empty() {
+        fail .MissingCustodianIdentity
+    }
+    if !custody.held_by(expected) {
+        fail .CustodianMismatch
+    }
+    custody.custodian = destination
+    custody.custodian.clone()
+}

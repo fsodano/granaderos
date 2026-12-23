@@ -1,0 +1,13 @@
+namespace granaderos.core.finance.treasury
+
+// Ports the balance expectations of `packages/game/domain/finance/treasury.ts`.
+
+test "the treasury pays what it can cover and receives the rest" {
+    let treasury = Treasury.new(granaderos.core.finance.money.Money(100))
+    assert treasury.can_pay(granaderos.core.finance.money.Money(100))
+    assert !treasury.can_pay(granaderos.core.finance.money.Money(101))
+    treasury.pay(granaderos.core.finance.money.Money(40))?
+    assert treasury.balance() == 60
+    treasury.receive(granaderos.core.finance.money.Money(10))
+    assert treasury.balance() == 70
+}

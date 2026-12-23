@@ -1,0 +1,38 @@
+namespace granaderos.core.world.item_custody
+
+// Ports the identity and transfer invariants of
+// `packages/game/domain/world/item-custody.ts`.
+
+test "an item is held by exactly its custodian" {
+    let custody = ItemCustody.new("sword", ItemCustodian { kind: .Character, id: "maria" })?
+    assert custody.held_by(ItemCustodian { kind: .Character, id: "maria" })
+    assert !custody.held_by(ItemCustodian { kind: .Ground, id: "maria" })
+    assert !custody.held_by(ItemCustodian { kind: .Character, id: "juan" })
+}
+
+test "a transfer requires the expected custodian and returns the destination" {
+    let custody = ItemCustody.new("sword", ItemCustodian { kind: .Character, id: "maria" })?
+    let moved = custody.transfer_from(
+        ItemCustodian { kind: .Character, id: "maria" },
+        ItemCustodian { kind: .Container, id: "chest" },
+    )?
+    assert moved == ItemCustodian { kind: .Container, id: "chest" }
+}
+
+test "a transfer from the wrong custodian is refused" {
+    let custody = ItemCustody.new("sword", ItemCustodian { kind: .Character, id: "maria" })?
+    let refused = custody.transfer_from(
+        ItemCustodian { kind: .Ground, id: "maria" },
+        ItemCustodian { kind: .Container, id: "chest" },
+    ) ?? ItemCustodian { kind: .Ground, id: "fallback" }
+    assert refused.id == "fallback"
+}
+
+test "an item and a custodian need an identity" {
+    let item_fallback = ItemCustody.new("fallback", ItemCustodian { kind: .Ground, id: "x" })?
+    let no_item = ItemCustody.new("", ItemCustodian { kind: .Ground, id: "x" }) ?? item_fallback
+    assert no_item.item_id == "fallback"
+    let custodian_fallback = ItemCustody.new("sword", ItemCustodian { kind: .Ground, id: "x" })?
+    let no_custodian = ItemCustody.new("sword", ItemCustodian { kind: .Ground, id: "" }) ?? custodian_fallback
+    assert no_custodian.held_by(ItemCustodian { kind: .Ground, id: "x" })
+}

@@ -1,0 +1,27 @@
+namespace granaderos.core.finance.money
+
+/// The largest balance the treasury can hold.
+pub const MAXIMUM_TREASURY: u64 = 1_000_000_000
+
+/// Pesos in `[0, MAXIMUM_TREASURY]`. Construction traps outside the range;
+/// `Money.check` answers whether a raw amount is representable.
+/// Ports `packages/game/domain/finance/money.ts`.
+pub type Money = u64 where self <= MAXIMUM_TREASURY
+
+pub fn Money.plus(a: Money, b: Money) -> Money {
+    Money(a + b)
+}
+
+pub fn Money.covers(a: Money, b: Money) -> bool {
+    a >= b
+}
+
+pub fn Money.minus(
+    a: Money,
+    b: Money,
+) -> Money fails { granaderos.core.shared.domain_refusal.DomainRefusal } {
+    if !covers(a, b) {
+        fail .InsufficientFunds
+    }
+    Money(a - b)
+}

@@ -1,0 +1,6 @@
+Package {
+    name: "granaderos.core"
+    version: "0.1.0"
+    entry: "granaderos.core.abi.wasm.random_next"
+    ffi: Ffi { symbols: ["blood_*"] }
+}

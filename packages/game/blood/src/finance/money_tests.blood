@@ -1,0 +1,24 @@
+namespace granaderos.core.finance.money
+
+// Ports the range and arithmetic expectations of
+// `packages/game/domain/finance/money.ts`.
+
+test "money keeps its treasury range" {
+    let amount = Money(500)
+    assert amount == 500
+    assert Money.check(MAXIMUM_TREASURY).is_some()
+    assert Money.check(MAXIMUM_TREASURY + 1).is_none()
+}
+
+test "adding stays in range and subtracting more than held is refused" {
+    assert Money.plus(Money(3), Money(4)) == 7
+    assert Money.minus(Money(5), Money(3))? == 2
+    // 0 is the fallback: the inputs guarantee a refusal, so it cannot come from the sum.
+    let refused = Money.minus(Money(3), Money(5)) ?? Money(0)
+    assert refused == 0
+}
+
+test "covers compares amounts" {
+    assert Money.covers(Money(5), Money(5))
+    assert !Money.covers(Money(4), Money(5))
+}

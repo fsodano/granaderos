@@ -1,0 +1,59 @@
+namespace granaderos.core.personnel.fatigue
+
+// Fatigue limits sustained capacity; energy is the breath available right now.
+// The 10-point floor and inverse scale follow classic JA2's maximum-breath
+// model. Ports `packages/game/domain/personnel/fatigue.ts` for whole points.
+priv const ENERGY_FLOOR: u64 = 10
+priv const FATIGUE_MAXIMUM: u64 = 100
+priv const JA2_COLLAPSE_MAXIMUM_BREATH: u64 = 60
+
+pub fn maximum_energy_at_fatigue(fatigue: u64) -> u64 {
+    std.num.max(ENERGY_FLOOR, 100 - std.num.min(FATIGUE_MAXIMUM, fatigue))
+}
+
+/// Classic JA2 clears strategic collapse at 60 maximum breath.
+pub fn collapse_recovery_pending(fatigue: u64) -> bool {
+    maximum_energy_at_fatigue(fatigue) < JA2_COLLAPSE_MAXIMUM_BREATH
+}
+
+pub fn energy_after_limit(energy: u64, maximum: u64) -> u64 {
+    std.num.min(energy, maximum)
+}
+
+pub fn fatigue_after_gain(fatigue: u64, amount: u64) -> u64 {
+    std.num.min(FATIGUE_MAXIMUM, fatigue + amount)
+}
+
+pub fn energy_after_recovery(energy: u64, amount: u64, maximum: u64) -> u64 {
+    std.num.min(maximum, energy + amount)
+}
+
+pub fn fatigue_after_recovery(fatigue: u64, amount: u64) -> u64 {
+    if amount >= fatigue { 0 } else { fatigue - amount }
+}
+
+test "maximum energy falls with fatigue and stops at the floor" {
+    assert maximum_energy_at_fatigue(0) == 100
+    assert maximum_energy_at_fatigue(10) == 90
+    assert maximum_energy_at_fatigue(50) == 50
+    assert maximum_energy_at_fatigue(100) == 10
+    assert maximum_energy_at_fatigue(150) == 10
+}
+
+test "collapse recovery is pending below sixty maximum breath" {
+    assert !collapse_recovery_pending(0)
+    assert !collapse_recovery_pending(40)
+    assert collapse_recovery_pending(41)
+    assert collapse_recovery_pending(100)
+}
+
+test "limits and recovery keep energy and fatigue inside their bounds" {
+    assert energy_after_limit(80, 50) == 50
+    assert energy_after_limit(30, 50) == 30
+    assert fatigue_after_gain(95, 10) == 100
+    assert fatigue_after_gain(10, 5) == 15
+    assert energy_after_recovery(50, 20, 60) == 60
+    assert energy_after_recovery(30, 10, 60) == 40
+    assert fatigue_after_recovery(5, 10) == 0
+    assert fatigue_after_recovery(20, 10) == 10
+}

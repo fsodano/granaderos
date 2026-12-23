@@ -1,0 +1,135 @@
+namespace granaderos.core.abi.wasm
+
+// The WebAssembly surface for the browser host. The JavaScript wrapper owns
+// input validation, mirroring the refusals of the TypeScript classes; these
+// exports never fail. `u32` arrives from JavaScript as a signed Number, so
+// the host passes `seed >>> 0`; `u64` arrives as and returns a BigInt.
+
+@export("blood_random_next")
+pub fn random_next(seed: u32) -> f64 {
+    let source = granaderos.core.shared.random_source.RandomSource.create(seed)
+    source.next()
+}
+
+@export("blood_random_advance")
+pub fn random_advance(seed: u32) -> u32 {
+    let source = granaderos.core.shared.random_source.RandomSource.create(seed)
+    let _ = source.next()
+    source.snapshot().seed
+}
+
+@export("blood_random_int")
+pub fn random_int(seed: u32, max_exclusive: u32) -> u32 {
+    let source = granaderos.core.shared.random_source.RandomSource.create(seed)
+    source.next_int(max_exclusive) ?? 0
+}
+
+@export("blood_random_int_between")
+pub fn random_int_between(seed: u32, min_inclusive: u32, max_inclusive: u32) -> u32 {
+    let source = granaderos.core.shared.random_source.RandomSource.create(seed)
+    source.next_int_between(min_inclusive, max_inclusive) ?? min_inclusive
+}
+
+@export("blood_game_from_clock")
+pub fn game_from_clock(hour: u32, second_of_hour: u32) -> u64 {
+    let time = granaderos.core.shared.game_time.GameTime.from_campaign_clock(
+        hour.to_u64(),
+        second_of_hour.to_u64(),
+    ) ?? granaderos.core.shared.game_time.GameTime.at_seconds(0)
+    time.seconds()
+}
+
+@export("blood_game_hour")
+pub fn game_hour(seconds: u64) -> u64 {
+    granaderos.core.shared.game_time.GameTime.at_seconds(seconds).hour()
+}
+
+@export("blood_game_second_of_hour")
+pub fn game_second_of_hour(seconds: u64) -> u64 {
+    granaderos.core.shared.game_time.GameTime.at_seconds(seconds).second_of_hour()
+}
+
+@export("blood_game_after")
+pub fn game_after(seconds: u64, duration: u64) -> u64 {
+    granaderos.core.shared.game_time.GameTime.at_seconds(seconds)
+        .after_seconds(duration)
+        .seconds()
+}
+
+@export("blood_movement_pace")
+pub fn movement_pace(former_cost: f64) -> f64 {
+    granaderos.core.shared.movement_pace.at_movement_pace(former_cost)
+}
+
+@export("blood_faster_action_cost")
+pub fn faster_action_cost(former_cost: f64) -> f64 {
+    granaderos.core.shared.movement_pace.faster_action_cost(former_cost)
+}
+
+@export("blood_faster_seconds")
+pub fn faster_seconds(former_seconds: f64) -> f64 {
+    granaderos.core.shared.movement_pace.faster_seconds(former_seconds)
+}
+
+priv fn pesos(amount: u64) -> granaderos.core.finance.money.Money {
+    granaderos.core.finance.money.Money.check(amount) ?? granaderos.core.finance.money.Money(0)
+}
+
+@export("blood_money_plus")
+pub fn money_plus(a: u64, b: u64) -> u64 {
+    granaderos.core.finance.money.Money.plus(pesos(a), pesos(b))
+}
+
+@export("blood_money_minus")
+pub fn money_minus(a: u64, b: u64) -> u64 {
+    granaderos.core.finance.money.Money.minus(pesos(a), pesos(b)) ?? pesos(0)
+}
+
+@export("blood_treasury_after_pay")
+pub fn treasury_after_pay(balance: u64, amount: u64) -> u64 {
+    let treasury = granaderos.core.finance.treasury.Treasury.new(pesos(balance))
+    if granaderos.core.finance.treasury.Treasury.can_pay(treasury, pesos(amount)) {
+        granaderos.core.finance.treasury.Treasury.pay(mut treasury, pesos(amount)) ?? ()
+    }
+    granaderos.core.finance.treasury.Treasury.balance(treasury)
+}
+
+@export("blood_treasury_after_receive")
+pub fn treasury_after_receive(balance: u64, amount: u64) -> u64 {
+    let treasury = granaderos.core.finance.treasury.Treasury.new(pesos(balance))
+    granaderos.core.finance.treasury.Treasury.receive(mut treasury, pesos(amount))
+    granaderos.core.finance.treasury.Treasury.balance(treasury)
+}
+
+priv fn custodian(kind: u32, id: [u8]) -> Option<granaderos.core.world.item_custody.ItemCustodian> {
+    let text = std.text.from_utf8_slice(id) ?? return .None
+    let parsed = match kind {
+        0 => granaderos.core.world.item_custody.ItemCustodianKind.Character
+        1 => granaderos.core.world.item_custody.ItemCustodianKind.Container
+        2 => granaderos.core.world.item_custody.ItemCustodianKind.Ground
+        3 => granaderos.core.world.item_custody.ItemCustodianKind.Corpse
+        _ => return .None
+    }
+    .Some(granaderos.core.world.item_custody.ItemCustodian { kind: parsed, id: text })
+}
+
+/// 0 transferred, 1 refused by custody, 2 malformed input.
+@export("blood_custody_transfer")
+pub fn custody_transfer(
+    item: [u8],
+    expected_kind: u32,
+    expected_id: [u8],
+    destination_kind: u32,
+    destination_id: [u8],
+) -> u32 {
+    let item_id = std.text.from_utf8_slice(item) ?? return 2
+    let expected = custodian(expected_kind, expected_id) ?? return 2
+    let destination = custodian(destination_kind, destination_id) ?? return 2
+    let custody = try { granaderos.core.world.item_custody.ItemCustody.new(item_id, expected.clone())? } catch {
+        granaderos.core.world.item_custody.CustodyError.MissingItemIdentity
+        | granaderos.core.world.item_custody.CustodyError.MissingCustodianIdentity
+        | granaderos.core.world.item_custody.CustodyError.CustodianMismatch => return 1
+    }
+    let _ = custody.transfer_from(expected, destination) ?? return 1
+    0
+}

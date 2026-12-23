@@ -1,0 +1,62 @@
+namespace granaderos.core.shared.random_source
+
+/// A deterministic 32-bit linear congruential source. It ports
+/// `packages/game/domain/shared/random-source.ts` with the same constants,
+/// sequence, and draw rules. A seed is a `u32`, so an out-of-range or
+/// fractional seed is unrepresentable instead of a runtime refusal.
+priv const SEED_RANGE: f64 = 4294967296.0
+priv const MULTIPLIER: u32 = 1664525
+priv const INCREMENT: u32 = 1013904223
+
+/// The serializable state of a source.
+@derive(Copy, Eq)
+pub struct RandomSourceSnapshot {
+    pub seed: u32
+}
+
+@derive(Copy)
+pub struct RandomSource {
+    priv seed: u32
+}
+
+pub fn RandomSource.create(seed: u32) -> RandomSource {
+    RandomSource.restore(RandomSourceSnapshot { seed })
+}
+
+pub fn RandomSource.restore(snapshot: RandomSourceSnapshot) -> RandomSource {
+    RandomSource { seed: snapshot.seed }
+}
+
+/// Advances the source once and returns the draw in `[0, 1)`.
+pub fn RandomSource.next(mut source: RandomSource) -> f64 {
+    source.seed = MULTIPLIER.wrapping_mul(source.seed).wrapping_add(INCREMENT)
+    source.seed.to_f64() / SEED_RANGE
+}
+
+/// A draw in `[0, max_exclusive)`. Zero is refused, as in the TypeScript source.
+pub fn RandomSource.next_int(
+    mut source: RandomSource,
+    max_exclusive: u32,
+) -> u32 fails { granaderos.core.shared.domain_refusal.DomainRefusal } {
+    if max_exclusive == 0 {
+        fail .InvalidValue
+    }
+    (source.next() * max_exclusive.to_f64()).to_u32()
+}
+
+/// A draw in `[min_inclusive, max_inclusive]`.
+pub fn RandomSource.next_int_between(
+    mut source: RandomSource,
+    min_inclusive: u32,
+    max_inclusive: u32,
+) -> u32 fails { granaderos.core.shared.domain_refusal.DomainRefusal } {
+    if min_inclusive > max_inclusive {
+        fail .InvalidValue
+    }
+    let span: u64 = max_inclusive.to_u64() - min_inclusive.to_u64() + 1
+    min_inclusive + (source.next() * span.to_f64()).to_u32()
+}
+
+pub fn RandomSource.snapshot(source: RandomSource) -> RandomSourceSnapshot {
+    RandomSourceSnapshot { seed: source.seed }
+}

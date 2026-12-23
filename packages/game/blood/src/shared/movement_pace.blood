@@ -1,0 +1,25 @@
+namespace granaderos.core.shared.movement_pace
+
+/// One pace for every distance-based movement cost: a tactical step, a climb,
+/// a sector boundary crossing and a strategic travel leg. Each caller keeps
+/// its own unit and rounding, so this module only owns the former-cost share.
+/// Mirrors `packages/game/domain/shared/movement-pace.ts`; costs are whole,
+/// non-negative values.
+pub const SPEED_MULTIPLIER: f64 = 1.5
+priv const FORMER_SHARE_NUMERATOR: f64 = 2.0
+priv const FORMER_SHARE_DENOMINATOR: f64 = 3.0
+
+/// The share of a former cost that the faster pace still pays, without rounding.
+pub fn at_movement_pace(former_cost: f64) -> f64 {
+    former_cost * FORMER_SHARE_NUMERATOR / FORMER_SHARE_DENOMINATOR
+}
+
+/// Whole action-point units at the faster pace; AP are stored in quarter points.
+pub fn faster_action_cost(former_cost: f64) -> f64 {
+    std.num.max(1.0, at_movement_pace(former_cost).round())
+}
+
+/// Whole game seconds at the faster pace, never shorter than one second.
+pub fn faster_seconds(former_seconds: f64) -> f64 {
+    std.num.max(1.0, at_movement_pace(former_seconds).ceil())
+}
