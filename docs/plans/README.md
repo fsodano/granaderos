@@ -24,6 +24,10 @@ applications, packages, content, and tools live.
 These documents record an in-progress migration of the source onto the
 accepted architecture.
 
+- [Migrating the headless core to Blood](blood-migration.md) — moving the
+  non-UI game, format and editor rules to Blood compiled to WebAssembly, while
+  the player interface stays TypeScript, React and Three.js.
+
 ## Feature plans
 
 These documents record proposals and implementation steps. Some steps have later

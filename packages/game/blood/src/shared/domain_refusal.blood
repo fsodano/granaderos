@@ -1,0 +1,55 @@
+namespace granaderos.core.shared.domain_refusal
+
+/// The closed refusal taxonomy shared by domain, application, and editor rules.
+/// Mirrors `packages/game/domain/shared/domain-refusal.ts`; `code` keeps the
+/// stable wire and UI spelling the TypeScript version exposes.
+@derive(Copy, Eq)
+pub enum DomainRefusal {
+    ServiceTermsUnavailable
+    ConversationUnavailable
+    SavedGameUnavailable
+    InvalidGameSeed
+    InvalidSquadName
+    InvalidSquadMembers
+    SquadUnavailable
+    SquadLocationMismatch
+    TooManySquads
+    DuplicateSectorParticipation
+    NotServing
+    PermanentService
+    ContractChanged
+    InvalidValue
+    InsufficientFunds
+    CharacterUnavailable
+    AlreadyServing
+    InvalidPlacement
+    CandidateIneligible
+    RevisionConflict
+    TransactionClosed
+}
+
+pub fn DomainRefusal.code(refusal: DomainRefusal) -> str {
+    match refusal {
+        .ServiceTermsUnavailable => "service-terms-unavailable"
+        .ConversationUnavailable => "conversation-unavailable"
+        .SavedGameUnavailable => "saved-game-unavailable"
+        .InvalidGameSeed => "invalid-game-seed"
+        .InvalidSquadName => "invalid-squad-name"
+        .InvalidSquadMembers => "invalid-squad-members"
+        .SquadUnavailable => "squad-unavailable"
+        .SquadLocationMismatch => "squad-location-mismatch"
+        .TooManySquads => "too-many-squads"
+        .DuplicateSectorParticipation => "duplicate-sector-participation"
+        .NotServing => "character-not-serving"
+        .PermanentService => "permanent-service"
+        .ContractChanged => "contract-changed"
+        .InvalidValue => "invalid-domain-value"
+        .InsufficientFunds => "insufficient-funds"
+        .CharacterUnavailable => "character-unavailable"
+        .AlreadyServing => "already-serving"
+        .InvalidPlacement => "invalid-recruitment-placement"
+        .CandidateIneligible => "candidate-ineligible"
+        .RevisionConflict => "revision-conflict"
+        .TransactionClosed => "transaction-closed"
+    }
+}

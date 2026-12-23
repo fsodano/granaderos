@@ -1,0 +1,35 @@
+namespace granaderos.core.shared.game_time
+
+// Ports `packages/game/domain/shared/game-time.test.ts`. Negative, fractional
+// and beyond-2^53 clocks cannot be written in Blood because the parts are
+// `u64`; the TypeScript test keeps covering them at the JavaScript boundary.
+
+test "a campaign clock becomes the accepted game second" {
+    assert game_seconds_from_campaign_clock(CampaignClock { hour: 2, second_of_hour: .Some(30) }) == 7230
+    assert game_seconds_from_campaign_clock(CampaignClock { hour: 0, second_of_hour: .Some(0) }) == 0
+    assert game_seconds_from_campaign_clock(CampaignClock { hour: 49, second_of_hour: .Some(59) }) == 176459
+    assert game_seconds_from_campaign_clock(CampaignClock { hour: 1, second_of_hour: .Some(3600) }) == 7200
+}
+
+test "a missing second of the hour counts as zero" {
+    assert game_seconds_from_campaign_clock(CampaignClock { hour: 3, second_of_hour: .None }) == 10800
+    assert game_seconds_from_campaign_clock(CampaignClock { hour: 0, second_of_hour: .None }) == 0
+}
+
+test "GameTime keeps its validation and derives the same accepted second" {
+    let time = GameTime.from_campaign_clock(2, 30)?
+    assert time.seconds() == 7230
+    assert time.hour() == 2
+    assert time.second_of_hour() == 30
+    // 7 is the fallback: the only invalid clock in this test cannot produce it.
+    let refused = GameTime.from_campaign_clock(1, 3600) ?? GameTime.at_seconds(7)
+    assert refused.seconds() == 7
+}
+
+test "elapsed seconds carry across the hour boundary" {
+    let time = GameTime.from_campaign_clock(1, 3599)?
+    let later = time.after_seconds(1)
+    assert later.hour() == 2
+    assert later.second_of_hour() == 0
+    assert later.seconds() == 7200
+}
